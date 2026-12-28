@@ -68,11 +68,20 @@ public sealed class MainWindow : Window
     private ToggleSwitch? _homeFullTunnelSwitch;
     private TextBlock? _homeRouteHint;
 
+    // Live layout breakpoint tracking ("compact" < 720, "wide" 720..1219, "ultrawide" >= 1220)
+    private string _layoutMode = "wide";
+    private bool IsWide => _layoutMode != "compact";
+    private bool IsUltraWide => _layoutMode == "ultrawide";
+
     // Live Configs references
-    private StackPanel? _configsListPanel;
+    private Panel? _configsListPanel;
     private Border? _batchBar;
     private TextBlock? _batchText;
     private TextBlock? _configsCountBadge;
+
+    // Live Sidebar references
+    private TextBlock? _sidebarStatusText;
+    private TextBlock? _sidebarRouteText;
 
     // Live Speed Test references
     private SpeedGaugeControl? _speedGauge;
@@ -90,15 +99,24 @@ public sealed class MainWindow : Window
     private readonly DispatcherTimer _uiTimer;
     private DispatcherTimer? _toastTimer;
 
+    private static readonly (string id, string iconPath)[] TabDefs =
+    [
+        ("home", "M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"),
+        ("configs", "M4 6h16v2H4zm0 5h16v2H4zm0 5h16v2H4z"),
+        ("speed", "M12 4a9 9 0 0 0-9 9h2a7 7 0 0 1 14 0h2a9 9 0 0 0-9-9zm0 5a1.5 1.5 0 0 0-1.06 2.56l3.54 3.54 1.42-1.42-3.54-3.54A1.5 1.5 0 0 0 12 9z"),
+        ("settings", "M19.14 12.94a7.43 7.43 0 0 0 .05-.94 7.43 7.43 0 0 0-.05-.94l2.03-1.58a.5.5 0 0 0 .12-.61l-1.92-3.32a.5.5 0 0 0-.59-.22l-2.39.96a7.04 7.04 0 0 0-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84a.48.48 0 0 0-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.5.5 0 0 0-.59.22L2.74 8.87a.5.5 0 0 0 .12.61l2.03 1.58a7.43 7.43 0 0 0-.05.94c0 .32.02.64.05.94l-2.03 1.58a.5.5 0 0 0-.12.61l1.92 3.32c.12.22.37.3.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.5.5 0 0 0-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 15.6 12 3.61 3.61 0 0 1 12 15.6z")
+    ];
+
     public MainWindow()
     {
         Title = AppMeta.Name;
-        Width = 480;
-        Height = 810;
+        Width = Program.WidthOverride ?? 1040;
+        Height = Program.HeightOverride ?? 680;
         MinWidth = 420;
-        MinHeight = 720;
+        MinHeight = 620;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         CanResize = true;
+        _layoutMode = ComputeLayoutMode(Width);
 
         try
         {
@@ -123,6 +141,19 @@ public sealed class MainWindow : Window
         Content = _rootGrid;
 
         BuildShell();
+
+        PropertyChanged += (_, e) =>
+        {
+            if (e.Property == BoundsProperty && Bounds.Width > 100)
+            {
+                var nextMode = ComputeLayoutMode(Bounds.Width);
+                if (nextMode != _layoutMode)
+                {
+                    _layoutMode = nextMode;
+                    BuildShell();
+                }
+            }
+        };
 
         if (!Program.SplashShownThisProcess && !Program.SkipSplash)
         {
@@ -150,6 +181,17 @@ public sealed class MainWindow : Window
         };
     }
 
+    private static string ComputeLayoutMode(double width) =>
+        width >= 1220 ? "ultrawide" : (width >= 720 ? "wide" : "compact");
+
+    private string TabLabel(string id) => id switch
+    {
+        "configs" => S.TabConfigs,
+        "speed" => S.TabSpeed,
+        "settings" => S.TabSettings,
+        _ => S.TabHome
+    };
+
     private void BuildShell()
     {
         Application.Current!.RequestedThemeVariant = IsDark
@@ -160,31 +202,162 @@ public sealed class MainWindow : Window
         Background = BgBrush;
         _mainShell.Background = BgBrush;
 
-        var layout = new Grid
+        if (_pageHost.Parent is Panel oldParent) oldParent.Children.Remove(_pageHost);
+        if (_tabBarHost.Parent is Panel oldTabParent) oldTabParent.Children.Remove(_tabBarHost);
+
+        if (IsWide)
         {
-            RowDefinitions = new RowDefinitions("*,Auto"),
-            MaxWidth = 560,
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            VerticalAlignment = VerticalAlignment.Stretch
-        };
+            // Full-width responsive desktop shell: Left frosted-matte Sidebar Rail + flexible full-bleed workspace!
+            var layout = new Grid
+            {
+                ColumnDefinitions = new ColumnDefinitions("228,*"),
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                VerticalAlignment = VerticalAlignment.Stretch
+            };
 
-        Grid.SetRow(_pageHost, 0);
-        layout.Children.Add(_pageHost);
+            BuildSidebarRail();
+            Grid.SetColumn(_tabBarHost, 0);
+            layout.Children.Add(_tabBarHost);
 
-        BuildTabBar();
-        Grid.SetRow(_tabBarHost, 1);
-        layout.Children.Add(_tabBarHost);
+            Grid.SetColumn(_pageHost, 1);
+            layout.Children.Add(_pageHost);
 
-        var outer = new Grid();
-        outer.Children.Add(layout);
-        _mainShell.Child = outer;
+            _mainShell.Child = layout;
+        }
+        else
+        {
+            // Compact phone/narrow window shell: full-bleed content + floating bottom pill tab bar
+            var layout = new Grid
+            {
+                RowDefinitions = new RowDefinitions("*,Auto"),
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                VerticalAlignment = VerticalAlignment.Stretch
+            };
+
+            Grid.SetRow(_pageHost, 0);
+            layout.Children.Add(_pageHost);
+
+            BuildTabBar();
+            Grid.SetRow(_tabBarHost, 1);
+            layout.Children.Add(_tabBarHost);
+
+            _mainShell.Child = layout;
+        }
 
         RenderActiveTab();
+    }
+
+    private void BuildSidebarRail()
+    {
+        _tabBarHost.Children.Clear();
+        var sidebar = new Border
+        {
+            Background = CardBrush,
+            BorderBrush = BorderBrushCard,
+            BorderThickness = S.IsRtl ? new Thickness(1, 0, 0, 0) : new Thickness(0, 0, 1, 0),
+            Padding = new Thickness(14, 18, 14, 16)
+        };
+
+        var root = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto") };
+
+        // Top Brand Mark
+        var brand = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Margin = new Thickness(2, 0, 2, 22) };
+        brand.Children.Add(new Border
+        {
+            Width = 42, Height = 42, CornerRadius = new CornerRadius(12),
+            Background = Brushes.White, Padding = new Thickness(4),
+            Child = _iconBitmap != null ? new Image { Source = _iconBitmap, Stretch = Stretch.Uniform } : null
+        });
+        brand.Children.Add(new StackPanel
+        {
+            VerticalAlignment = VerticalAlignment.Center, Spacing = 1,
+            Children =
+            {
+                new TextBlock { Text = S.AppName, FontSize = 18, FontWeight = FontWeight.Bold, Foreground = FgBrush },
+                MakeLinkButton(AppMeta.AuthorCredit, 10.5, LinkBrush)
+            }
+        });
+        Grid.SetRow(brand, 0);
+        root.Children.Add(brand);
+
+        // Middle Navigation Items
+        var navStack = new StackPanel { Spacing = 6 };
+        foreach (var (id, iconPath) in TabDefs)
+        {
+            var isAct = _activeTab == id;
+            var labelText = id == "configs" ? $"{TabLabel(id)}  ({_vault.Data.Profiles.Count})" : TabLabel(id);
+            var btn = new Button
+            {
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Left,
+                Background = isAct ? BrushOf(IsDark ? "#1E3354" : "#E3EEFF") : Brushes.Transparent,
+                BorderBrush = isAct ? BrushOf(IsDark ? "#315D9B" : "#B5D2FF") : Brushes.Transparent,
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(14),
+                Padding = new Thickness(12, 11),
+                Content = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal, Spacing = 11,
+                    Children =
+                    {
+                        new PathIcon { Data = Geometry.Parse(iconPath), Width = 18, Height = 18, Foreground = isAct ? AccentBrush : MutedBrush },
+                        new TextBlock
+                        {
+                            Text = labelText,
+                            FontSize = 13.5,
+                            FontWeight = isAct ? FontWeight.SemiBold : FontWeight.Normal,
+                            Foreground = isAct ? (IsDark ? Brushes.White : AccentBrush) : MutedBrush,
+                            VerticalAlignment = VerticalAlignment.Center
+                        }
+                    }
+                }
+            };
+            var cap = id;
+            btn.Click += (_, _) =>
+            {
+                if (_activeTab == cap) return;
+                _activeTab = cap;
+                BuildSidebarRail();
+                RenderActiveTab();
+            };
+            navStack.Children.Add(btn);
+        }
+        Grid.SetRow(navStack, 1);
+        root.Children.Add(navStack);
+
+        // Bottom Live Status Card
+        _sidebarStatusText = new TextBlock { Text = S.Disconnected, FontSize = 12.5, FontWeight = FontWeight.SemiBold, Foreground = FgBrush };
+        _sidebarRouteText = new TextBlock { Text = "Direct", FontSize = 11, Foreground = MutedBrush, TextTrimming = TextTrimming.CharacterEllipsis };
+        var statusCard = new Border
+        {
+            Background = CardAltBrush,
+            BorderBrush = BorderBrushCard,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(14),
+            Padding = new Thickness(12, 10),
+            Child = new StackPanel
+            {
+                Spacing = 2,
+                Children =
+                {
+                    _sidebarStatusText,
+                    _sidebarRouteText,
+                    new TextBlock { Text = $"v{AppMeta.Version} · sing-box {AppMeta.SingBoxVersion}", FontSize = 10, Foreground = MutedBrush, Margin = new Thickness(0, 4, 0, 0) }
+                }
+            }
+        };
+        Grid.SetRow(statusCard, 2);
+        root.Children.Add(statusCard);
+
+        sidebar.Child = root;
+        _tabBarHost.Children.Add(sidebar);
     }
 
     private void BuildTabBar()
     {
         _tabBarHost.Children.Clear();
+        _sidebarStatusText = null;
+        _sidebarRouteText = null;
         var pill = new Border
         {
             Margin = new Thickness(14, 6, 14, 14),
@@ -197,18 +370,10 @@ public sealed class MainWindow : Window
         };
 
         var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,*,*") };
-        var tabs = new (string id, string label, string iconPath)[]
+        for (int i = 0; i < TabDefs.Length; i++)
         {
-            ("home", S.TabHome, "M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"),
-            ("configs", S.TabConfigs, "M4 6h16v2H4zm0 5h16v2H4zm0 5h16v2H4z"),
-            ("speed", S.TabSpeed, "M12 4a9 9 0 0 0-9 9h2a7 7 0 0 1 14 0h2a9 9 0 0 0-9-9zm0 5a1.5 1.5 0 0 0-1.06 2.56l3.54 3.54 1.42-1.42-3.54-3.54A1.5 1.5 0 0 0 12 9z"),
-            ("settings", S.TabSettings, "M19.14 12.94a7.43 7.43 0 0 0 .05-.94 7.43 7.43 0 0 0-.05-.94l2.03-1.58a.5.5 0 0 0 .12-.61l-1.92-3.32a.5.5 0 0 0-.59-.22l-2.39.96a7.04 7.04 0 0 0-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84a.48.48 0 0 0-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.5.5 0 0 0-.59.22L2.74 8.87a.5.5 0 0 0 .12.61l2.03 1.58a7.43 7.43 0 0 0-.05.94c0 .32.02.64.05.94l-2.03 1.58a.5.5 0 0 0-.12.61l1.92 3.32c.12.22.37.3.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.5.5 0 0 0-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 15.6 12 3.61 3.61 0 0 1 12 15.6z")
-        };
-
-        for (int i = 0; i < tabs.Length; i++)
-        {
-            var t = tabs[i];
-            var isAct = _activeTab == t.id;
+            var (id, iconPath) = TabDefs[i];
+            var isAct = _activeTab == id;
             var btn = new Button
             {
                 HorizontalAlignment = HorizontalAlignment.Stretch,
@@ -225,13 +390,13 @@ public sealed class MainWindow : Window
                     {
                         new PathIcon
                         {
-                            Data = Geometry.Parse(t.iconPath),
+                            Data = Geometry.Parse(iconPath),
                             Width = 18, Height = 18,
                             Foreground = isAct ? AccentBrush : MutedBrush
                         },
                         new TextBlock
                         {
-                            Text = t.label,
+                            Text = TabLabel(id),
                             FontSize = 10.5,
                             FontWeight = isAct ? FontWeight.SemiBold : FontWeight.Normal,
                             Foreground = isAct ? (IsDark ? Brushes.White : AccentBrush) : MutedBrush,
@@ -240,10 +405,11 @@ public sealed class MainWindow : Window
                     }
                 }
             };
+            var cap = id;
             btn.Click += (_, _) =>
             {
-                if (_activeTab == t.id) return;
-                _activeTab = t.id;
+                if (_activeTab == cap) return;
+                _activeTab = cap;
                 BuildTabBar();
                 RenderActiveTab();
             };
@@ -387,14 +553,157 @@ public sealed class MainWindow : Window
     // ------------------------------------------------------------------
     private Control BuildHomePage()
     {
+        // Shared live widgets
+        _homeRouteBadge = new TextBlock { Text = "Direct", FontSize = 11, FontWeight = FontWeight.SemiBold, Foreground = MutedBrush };
+        var routePill = new Border
+        {
+            Background = CardBrush, BorderBrush = BorderBrushCard, BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(14), Padding = new Thickness(11, 5), VerticalAlignment = VerticalAlignment.Center,
+            Child = _homeRouteBadge
+        };
+
+        _homePowerBtn = new Button
+        {
+            Width = IsWide ? 168 : 140, Height = IsWide ? 168 : 140,
+            CornerRadius = new CornerRadius(IsWide ? 84 : 70),
+            Background = BrushOf("#2D2F3A"), BorderBrush = BrushOf("#4B4F61"), BorderThickness = new Thickness(2),
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,
+            Content = new PathIcon
+            {
+                Data = Geometry.Parse("M13 3h-2v10h2V3zm4.83 2.17l-1.42 1.42A6.92 6.92 0 0 1 19 12c0 3.87-3.13 7-7 7s-7-3.13-7-7c0-2.16.98-4.09 2.58-5.41L6.17 5.17A8.93 8.93 0 0 0 3 12a9 9 0 0 0 18 0c0-2.74-1.23-5.18-3.17-6.83z"),
+                Width = IsWide ? 56 : 48, Height = IsWide ? 56 : 48, Foreground = Brushes.White
+            }
+        };
+        _homePowerBtn.Click += async (_, _) => await ToggleConnectAsync();
+
+        _homePowerHalo = new Border
+        {
+            Width = IsWide ? 200 : 166, Height = IsWide ? 200 : 166,
+            CornerRadius = new CornerRadius(IsWide ? 100 : 83),
+            Background = BrushOf("#1A3A3A48"), BorderBrush = BrushOf("#33555868"), BorderThickness = new Thickness(1.5),
+            HorizontalAlignment = HorizontalAlignment.Center, Child = _homePowerBtn
+        };
+
+        _homeStatusText = new TextBlock { Text = S.Disconnected, FontSize = IsWide ? 22 : 18, FontWeight = FontWeight.Bold, Foreground = FgBrush, HorizontalAlignment = HorizontalAlignment.Center };
+
+        _homeActiveName = new TextBlock { Text = S.NoConfigSelected, FontSize = 14, FontWeight = FontWeight.SemiBold, Foreground = FgBrush, TextTrimming = TextTrimming.CharacterEllipsis };
+        _homeActiveProto = new TextBlock { Text = "—", FontSize = 11.5, Foreground = MutedBrush };
+        _homeActivePing = new TextBlock { Text = "—", FontSize = 12.5, FontWeight = FontWeight.SemiBold, Foreground = MutedBrush, VerticalAlignment = VerticalAlignment.Center };
+        var activeCard = MakeCard(new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+            Children = { new StackPanel { Spacing = 2, Children = { _homeActiveName, _homeActiveProto } } }
+        }, padding: new Thickness(14, 12));
+        var ag = (Grid)activeCard.Child!;
+        Grid.SetColumn(_homeActivePing, 1);
+        ag.Children.Add(_homeActivePing);
+        activeCard.Cursor = new Cursor(StandardCursorType.Hand);
+        activeCard.PointerPressed += (_, _) =>
+        {
+            _activeTab = "configs";
+            if (IsWide) BuildSidebarRail(); else BuildTabBar();
+            RenderActiveTab();
+        };
+
+        _homeRouteHint = new TextBlock { Text = "TUN / System Proxy", FontSize = 11, Foreground = MutedBrush };
+        _homeFullTunnelSwitch = new ToggleSwitch { IsChecked = _vault.Data.Preferences.FullTunnelMode, OnContent = "", OffContent = "", VerticalAlignment = VerticalAlignment.Center };
+        _homeFullTunnelSwitch.IsCheckedChanged += (_, _) =>
+        {
+            _vault.Update(v => v.Preferences.FullTunnelMode = _homeFullTunnelSwitch.IsChecked == true);
+            RefreshLiveUi();
+        };
+        var ftGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        ftGrid.Children.Add(new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center, Children = { new TextBlock { Text = S.FullTunnel, FontSize = 13.5, FontWeight = FontWeight.SemiBold, Foreground = FgBrush }, _homeRouteHint } });
+        Grid.SetColumn(_homeFullTunnelSwitch, 1);
+        ftGrid.Children.Add(_homeFullTunnelSwitch);
+        var ftCard = MakeCard(ftGrid, padding: new Thickness(14, 10));
+
+        _homeDlText = new TextBlock { Text = "0 B/s", FontSize = IsWide ? 20 : 14.5, FontWeight = FontWeight.Bold, Foreground = AccentBrush };
+        _homeUlText = new TextBlock { Text = "0 B/s", FontSize = IsWide ? 20 : 14.5, FontWeight = FontWeight.Bold, Foreground = GreenBrush };
+        _homeTotalText = new TextBlock { Text = "0 B", FontSize = IsWide ? 18 : 14, FontWeight = FontWeight.SemiBold, Foreground = FgBrush };
+        _homeDurText = new TextBlock { Text = "00:00", FontSize = IsWide ? 18 : 14, FontWeight = FontWeight.SemiBold, Foreground = FgBrush };
+        var statsGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), RowDefinitions = new RowDefinitions("Auto,Auto") };
+        AddMetricCell(statsGrid, 0, 0, S.Download, _homeDlText, new Thickness(0, 0, 5, 8));
+        AddMetricCell(statsGrid, 0, 1, S.Upload, _homeUlText, new Thickness(5, 0, 0, 8));
+        AddMetricCell(statsGrid, 1, 0, S.TotalUsed, _homeTotalText, new Thickness(0, 0, 5, 0));
+        AddMetricCell(statsGrid, 1, 1, S.Duration, _homeDurText, new Thickness(5, 0, 0, 0));
+
+        _homeExitIpText = new TextBlock { Text = $"{S.ExitIp}: —", FontSize = IsWide ? 12.5 : 11.5, Foreground = MutedBrush };
+        _homeSparkline = new SparklineControl { Height = IsWide ? 120 : 36, Margin = new Thickness(0, 8, 0, 0) };
+        var sparkCard = MakeCard(new StackPanel { Spacing = 4, Children = { _homeExitIpText, _homeSparkline } }, padding: new Thickness(14, 12));
+
+        if (IsWide)
+        {
+            // Full-bleed responsive 2-column desktop/tablet dashboard!
+            var root = new Grid
+            {
+                RowDefinitions = new RowDefinitions("Auto,*"),
+                Margin = new Thickness(24, 20, 24, 20)
+            };
+
+            var topHdr = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = new Thickness(0, 0, 0, 18) };
+            topHdr.Children.Add(new StackPanel
+            {
+                Spacing = 2,
+                Children =
+                {
+                    new TextBlock { Text = S.TabHome, FontSize = 24, FontWeight = FontWeight.Bold, Foreground = FgBrush },
+                    new TextBlock { Text = $"{AppMeta.Name} · {AppMeta.AuthorCredit}", FontSize = 12, Foreground = MutedBrush }
+                }
+            });
+            Grid.SetColumn(routePill, 1);
+            topHdr.Children.Add(routePill);
+            Grid.SetRow(topHdr, 0);
+            root.Children.Add(topHdr);
+
+            var cols = new Grid { ColumnDefinitions = new ColumnDefinitions("*,18,1.25*") };
+
+            // Left column: Connect Orb hero card + Status
+            var leftHero = MakeCard(new StackPanel
+            {
+                VerticalAlignment = VerticalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Spacing = 18,
+                Children = { _homePowerHalo, _homeStatusText }
+            }, padding: new Thickness(20, 28));
+            leftHero.VerticalAlignment = VerticalAlignment.Stretch;
+            Grid.SetColumn(leftHero, 0);
+            cols.Children.Add(leftHero);
+
+            // Right column: Controls + Telemetry + Large Sparkline filling the full monitor width!
+            var rightGrid = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,Auto,*") };
+            activeCard.Margin = new Thickness(0, 0, 0, 12);
+            Grid.SetRow(activeCard, 0);
+            rightGrid.Children.Add(activeCard);
+
+            ftCard.Margin = new Thickness(0, 0, 0, 12);
+            Grid.SetRow(ftCard, 1);
+            rightGrid.Children.Add(ftCard);
+
+            statsGrid.Margin = new Thickness(0, 0, 0, 12);
+            Grid.SetRow(statsGrid, 2);
+            rightGrid.Children.Add(statsGrid);
+
+            sparkCard.VerticalAlignment = VerticalAlignment.Stretch;
+            Grid.SetRow(sparkCard, 3);
+            rightGrid.Children.Add(sparkCard);
+
+            Grid.SetColumn(rightGrid, 2);
+            cols.Children.Add(rightGrid);
+
+            Grid.SetRow(cols, 1);
+            root.Children.Add(cols);
+            return root;
+        }
+
+        // Compact single-page fixed portrait layout (< 720px)
         var grid = new Grid
         {
             RowDefinitions = new RowDefinitions("Auto,*,Auto,Auto,Auto,Auto"),
             Margin = new Thickness(16, 14, 16, 4),
             VerticalAlignment = VerticalAlignment.Stretch
         };
-
-        // 0: Brand Header with Iran VPN icon, title, underlined GitHub credit link & route badge
         var header = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Margin = new Thickness(0, 0, 0, 8) };
         var iconBadge = new Border
         {
@@ -405,176 +714,34 @@ public sealed class MainWindow : Window
         };
         Grid.SetColumn(iconBadge, 0);
         header.Children.Add(iconBadge);
-
         var brandStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = 1 };
-        brandStack.Children.Add(new TextBlock
-        {
-            Text = S.AppName,
-            FontSize = 19,
-            FontWeight = FontWeight.Bold,
-            Foreground = FgBrush
-        });
+        brandStack.Children.Add(new TextBlock { Text = S.AppName, FontSize = 19, FontWeight = FontWeight.Bold, Foreground = FgBrush });
         brandStack.Children.Add(MakeLinkButton(AppMeta.AuthorCredit, 11.5, LinkBrush));
         Grid.SetColumn(brandStack, 1);
         header.Children.Add(brandStack);
-
-        _homeRouteBadge = new TextBlock
-        {
-            Text = "Direct",
-            FontSize = 10.5,
-            FontWeight = FontWeight.SemiBold,
-            Foreground = MutedBrush
-        };
-        var routePill = new Border
-        {
-            Background = CardBrush,
-            BorderBrush = BorderBrushCard,
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(14),
-            Padding = new Thickness(10, 5),
-            VerticalAlignment = VerticalAlignment.Center,
-            Child = _homeRouteBadge
-        };
         Grid.SetColumn(routePill, 2);
         header.Children.Add(routePill);
         Grid.SetRow(header, 0);
         grid.Children.Add(header);
 
-        // 1: Center Circular Liquid Glass Connect Button
-        var centerBox = new StackPanel
-        {
-            VerticalAlignment = VerticalAlignment.Center,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            Spacing = 12
-        };
-
-        _homePowerBtn = new Button
-        {
-            Width = 140, Height = 140,
-            CornerRadius = new CornerRadius(70),
-            Background = BrushOf("#2D2F3A"),
-            BorderBrush = BrushOf("#4B4F61"),
-            BorderThickness = new Thickness(2),
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-            HorizontalContentAlignment = HorizontalAlignment.Center,
-            VerticalContentAlignment = VerticalAlignment.Center,
-            Content = new PathIcon
-            {
-                Data = Geometry.Parse("M13 3h-2v10h2V3zm4.83 2.17l-1.42 1.42A6.92 6.92 0 0 1 19 12c0 3.87-3.13 7-7 7s-7-3.13-7-7c0-2.16.98-4.09 2.58-5.41L6.17 5.17A8.93 8.93 0 0 0 3 12a9 9 0 0 0 18 0c0-2.74-1.23-5.18-3.17-6.83z"),
-                Width = 48, Height = 48,
-                Foreground = Brushes.White
-            }
-        };
-        _homePowerBtn.Click += async (_, _) => await ToggleConnectAsync();
-
-        _homePowerHalo = new Border
-        {
-            Width = 166, Height = 166,
-            CornerRadius = new CornerRadius(83),
-            Background = BrushOf("#1A3A3A48"),
-            BorderBrush = BrushOf("#33555868"),
-            BorderThickness = new Thickness(1.5),
-            HorizontalAlignment = HorizontalAlignment.Center,
-            Child = _homePowerBtn
-        };
-        centerBox.Children.Add(_homePowerHalo);
-
-        _homeStatusText = new TextBlock
-        {
-            Text = S.Disconnected,
-            FontSize = 18,
-            FontWeight = FontWeight.SemiBold,
-            Foreground = FgBrush,
-            HorizontalAlignment = HorizontalAlignment.Center
-        };
-        centerBox.Children.Add(_homeStatusText);
+        var centerBox = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, Spacing = 12, Children = { _homePowerHalo, _homeStatusText } };
         Grid.SetRow(centerBox, 1);
         grid.Children.Add(centerBox);
 
-        // 2: Active Config Card (tap to jump to Configs)
-        _homeActiveName = new TextBlock { Text = S.NoConfigSelected, FontSize = 14, FontWeight = FontWeight.SemiBold, Foreground = FgBrush, TextTrimming = TextTrimming.CharacterEllipsis };
-        _homeActiveProto = new TextBlock { Text = "—", FontSize = 11.5, Foreground = MutedBrush };
-        _homeActivePing = new TextBlock { Text = "—", FontSize = 12.5, FontWeight = FontWeight.SemiBold, Foreground = MutedBrush, VerticalAlignment = VerticalAlignment.Center };
-
-        var activeCard = MakeCard(new Grid
-        {
-            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
-            Children =
-            {
-                new StackPanel { Spacing = 2, Children = { _homeActiveName, _homeActiveProto } },
-            }
-        }, padding: new Thickness(14, 11));
-        var ag = (Grid)activeCard.Child!;
-        Grid.SetColumn(_homeActivePing, 1);
-        ag.Children.Add(_homeActivePing);
         activeCard.Margin = new Thickness(0, 0, 0, 8);
-        activeCard.PointerPressed += (_, _) => { _activeTab = "configs"; BuildTabBar(); RenderActiveTab(); };
         Grid.SetRow(activeCard, 2);
         grid.Children.Add(activeCard);
 
-        // 3: Full Tunnel Switch Card (ON by default)
-        _homeRouteHint = new TextBlock { Text = "TUN / System Proxy", FontSize = 11, Foreground = MutedBrush };
-        _homeFullTunnelSwitch = new ToggleSwitch
-        {
-            IsChecked = _vault.Data.Preferences.FullTunnelMode,
-            OnContent = "", OffContent = "",
-            VerticalAlignment = VerticalAlignment.Center
-        };
-        _homeFullTunnelSwitch.IsCheckedChanged += (_, _) =>
-        {
-            var val = _homeFullTunnelSwitch.IsChecked == true;
-            _vault.Update(v => v.Preferences.FullTunnelMode = val);
-            RefreshLiveUi();
-        };
-        var ftGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
-        ftGrid.Children.Add(new StackPanel
-        {
-            Spacing = 2,
-            VerticalAlignment = VerticalAlignment.Center,
-            Children =
-            {
-                new TextBlock { Text = S.FullTunnel, FontSize = 13.5, FontWeight = FontWeight.SemiBold, Foreground = FgBrush },
-                _homeRouteHint
-            }
-        });
-        Grid.SetColumn(_homeFullTunnelSwitch, 1);
-        ftGrid.Children.Add(_homeFullTunnelSwitch);
-        var ftCard = MakeCard(ftGrid, padding: new Thickness(14, 8));
         ftCard.Margin = new Thickness(0, 0, 0, 8);
         Grid.SetRow(ftCard, 3);
         grid.Children.Add(ftCard);
 
-        // 4: 2x2 Compact Telemetry Grid + Exit IP bar
-        _homeDlText = new TextBlock { Text = "0 B/s", FontSize = 14.5, FontWeight = FontWeight.Bold, Foreground = AccentBrush };
-        _homeUlText = new TextBlock { Text = "0 B/s", FontSize = 14.5, FontWeight = FontWeight.Bold, Foreground = GreenBrush };
-        _homeTotalText = new TextBlock { Text = "0 B", FontSize = 14, FontWeight = FontWeight.SemiBold, Foreground = FgBrush };
-        _homeDurText = new TextBlock { Text = "00:00", FontSize = 14, FontWeight = FontWeight.SemiBold, Foreground = FgBrush };
-
-        var statsGrid = new Grid
-        {
-            ColumnDefinitions = new ColumnDefinitions("*,*"),
-            RowDefinitions = new RowDefinitions("Auto,Auto"),
-            Margin = new Thickness(0, 0, 0, 8)
-        };
-        AddMetricCell(statsGrid, 0, 0, S.Download, _homeDlText, new Thickness(0, 0, 4, 6));
-        AddMetricCell(statsGrid, 0, 1, S.Upload, _homeUlText, new Thickness(4, 0, 0, 6));
-        AddMetricCell(statsGrid, 1, 0, S.TotalUsed, _homeTotalText, new Thickness(0, 0, 4, 0));
-        AddMetricCell(statsGrid, 1, 1, S.Duration, _homeDurText, new Thickness(4, 0, 0, 0));
+        statsGrid.Margin = new Thickness(0, 0, 0, 8);
         Grid.SetRow(statsGrid, 4);
         grid.Children.Add(statsGrid);
 
-        // 5: Live Sparkline + Exit IP strip
-        _homeExitIpText = new TextBlock { Text = $"{S.ExitIp}: —", FontSize = 11.5, Foreground = MutedBrush };
-        _homeSparkline = new SparklineControl { Height = 36, Margin = new Thickness(0, 4, 0, 0) };
-        var sparkCard = MakeCard(new StackPanel
-        {
-            Spacing = 2,
-            Children = { _homeExitIpText, _homeSparkline }
-        }, padding: new Thickness(12, 8));
         Grid.SetRow(sparkCard, 5);
         grid.Children.Add(sparkCard);
-
         return grid;
     }
 
@@ -666,8 +833,11 @@ public sealed class MainWindow : Window
         Grid.SetRow(_batchBar, 2);
         grid.Children.Add(_batchBar);
 
-        // Scrollable compact config cards
-        _configsListPanel = new StackPanel { Spacing = 6, Margin = new Thickness(0, 0, 0, 8) };
+        // Scrollable compact config cards (1 col compact, 2 cols wide, 3 cols ultrawide!)
+        var cols = IsUltraWide ? 3 : (IsWide ? 2 : 1);
+        _configsListPanel = cols > 1
+            ? new UniformGrid { Columns = cols, Margin = new Thickness(0, 0, 0, 8), VerticalAlignment = VerticalAlignment.Top }
+            : new StackPanel { Spacing = 6, Margin = new Thickness(0, 0, 0, 8) };
         var scroller = new ScrollViewer { Content = _configsListPanel };
         Grid.SetRow(scroller, 3);
         grid.Children.Add(scroller);
@@ -741,7 +911,7 @@ public sealed class MainWindow : Window
             var info = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = 1, Margin = new Thickness(0, 0, 8, 0) };
             var nameRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5 };
             if (p.IsFavorite) nameRow.Children.Add(new TextBlock { Text = "★", FontSize = 11.5, Foreground = AmberBrush });
-            nameRow.Children.Add(new TextBlock { Text = p.Name, FontSize = 13.5, FontWeight = isSel ? FontWeight.Bold : FontWeight.SemiBold, Foreground = FgBrush, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 195 });
+            nameRow.Children.Add(new TextBlock { Text = p.Name, FontSize = 13.5, FontWeight = isSel ? FontWeight.Bold : FontWeight.SemiBold, Foreground = FgBrush, TextTrimming = TextTrimming.CharacterEllipsis });
             info.Children.Add(nameRow);
             var subText = p.Quota.IsExhausted ? $"{p.Protocol} · QUOTA FULL" : (isActive ? $"{p.Protocol} · ● Active" : p.Protocol);
             info.Children.Add(new TextBlock { Text = subText, FontSize = 11, Foreground = p.Quota.IsExhausted ? RedBrush : (isActive ? GreenBrush : MutedBrush) });
@@ -780,6 +950,7 @@ public sealed class MainWindow : Window
                 BorderThickness = new Thickness(isSel || isActive ? 1.5 : 1),
                 CornerRadius = new CornerRadius(14),
                 Padding = new Thickness(10, 8),
+                Margin = IsWide ? new Thickness(4) : new Thickness(0),
                 Child = row
             };
             card.PointerPressed += (_, _) =>
@@ -797,81 +968,109 @@ public sealed class MainWindow : Window
     // ------------------------------------------------------------------
     private Control BuildSpeedPage()
     {
-        var scroller = new ScrollViewer();
-        var stack = new StackPanel { Spacing = 10, Margin = new Thickness(16, 14, 16, 10) };
-
-        stack.Children.Add(new TextBlock { Text = S.TabSpeed, FontSize = 20, FontWeight = FontWeight.Bold, Foreground = FgBrush });
-        stack.Children.Add(new TextBlock { Text = S.SpeedSubtitle, FontSize = 11.5, Foreground = MutedBrush, TextWrapping = TextWrapping.Wrap });
-
         _speedRoutePill = new TextBlock { Text = "Direct Internet", FontSize = 11.5, FontWeight = FontWeight.SemiBold, Foreground = AccentBrush };
-        stack.Children.Add(new Border
+        var routeBadge = new Border
         {
             Background = CardBrush, BorderBrush = BorderBrushCard, BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(12), Padding = new Thickness(10, 5), HorizontalAlignment = HorizontalAlignment.Left,
+            CornerRadius = new CornerRadius(12), Padding = new Thickness(10, 5), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center,
             Child = _speedRoutePill
-        });
+        };
 
-        // Custom Arc Gauge
-        _speedGauge = new SpeedGaugeControl { Height = 195, HorizontalAlignment = HorizontalAlignment.Stretch };
+        _speedGauge = new SpeedGaugeControl { Height = IsWide ? 245 : 195, HorizontalAlignment = HorizontalAlignment.Stretch };
         _speedGauge.UpdateValue(0, "IDLE", IsDark);
-        stack.Children.Add(MakeCard(_speedGauge, padding: new Thickness(8, 8, 8, 2)));
+        var gaugeCard = MakeCard(_speedGauge, padding: new Thickness(10, 10, 10, 4));
 
-        // Server selector (clean display labels — no raw ID prefixes!)
         var srvIds = new[] { "auto", "cloudflare-edge", "cachefly-10mb", "ovh-10mb" };
         var srvLabels = new[] { "Auto (Resilient Cascade)", "Cloudflare Edge HTTPS", "CacheFly CDN (DL)", "OVH Proof (DL)" };
         var srvCombo = new ComboBox
         {
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            CornerRadius = new CornerRadius(12),
-            ItemsSource = srvLabels,
-            SelectedIndex = 0
+            HorizontalAlignment = HorizontalAlignment.Stretch, CornerRadius = new CornerRadius(12),
+            ItemsSource = srvLabels, SelectedIndex = 0
         };
         srvCombo.SelectionChanged += (_, _) =>
         {
             if (srvCombo.SelectedIndex >= 0 && srvCombo.SelectedIndex < srvIds.Length)
                 _selectedSpeedServer = srvIds[srvCombo.SelectedIndex];
         };
-        stack.Children.Add(srvCombo);
 
         var customBox = new TextBox { Watermark = "Optional custom NDT7 server URL (wss://...)", Text = _customSpeedUrl, CornerRadius = new CornerRadius(12), Background = CardBrush, BorderBrush = BorderBrushCard };
         customBox.TextChanged += (_, _) => _customSpeedUrl = customBox.Text ?? "";
-        stack.Children.Add(customBox);
 
-        // Start / Stop button
         _speedActionBtn = MakeAccentButton(S.StartTest, async () =>
         {
             var cur = _speedTest.GetProgress().Stage;
-            if (cur is "LOCATING" or "PINGING" or "DOWNLOADING" or "UPLOADING")
-            {
-                _speedTest.Stop();
-                return;
-            }
+            if (cur is "LOCATING" or "PINGING" or "DOWNLOADING" or "UPLOADING") { _speedTest.Stop(); return; }
             await _speedTest.StartAsync(_engine, _vault, _selectedSpeedServer, _customSpeedUrl, 7);
         });
         _speedActionBtn.HorizontalAlignment = HorizontalAlignment.Stretch;
-        _speedActionBtn.Height = 44;
-        stack.Children.Add(_speedActionBtn);
+        _speedActionBtn.Height = 46;
 
-        // 4 metric pills
-        _speedDlText = new TextBlock { Text = "— Mbps", FontSize = 14, FontWeight = FontWeight.Bold, Foreground = AccentBrush };
-        _speedUlText = new TextBlock { Text = "— Mbps", FontSize = 14, FontWeight = FontWeight.Bold, Foreground = BrushOf("#7C4DFF") };
-        _speedPingText = new TextBlock { Text = "— ms", FontSize = 14, FontWeight = FontWeight.Bold, Foreground = GreenBrush };
-        _speedLossText = new TextBlock { Text = "—", FontSize = 14, FontWeight = FontWeight.Bold, Foreground = FgBrush };
+        _speedDlText = new TextBlock { Text = "— Mbps", FontSize = IsWide ? 18 : 14, FontWeight = FontWeight.Bold, Foreground = AccentBrush };
+        _speedUlText = new TextBlock { Text = "— Mbps", FontSize = IsWide ? 18 : 14, FontWeight = FontWeight.Bold, Foreground = BrushOf("#7C4DFF") };
+        _speedPingText = new TextBlock { Text = "— ms", FontSize = IsWide ? 17 : 14, FontWeight = FontWeight.Bold, Foreground = GreenBrush };
+        _speedLossText = new TextBlock { Text = "—", FontSize = IsWide ? 17 : 14, FontWeight = FontWeight.Bold, Foreground = FgBrush };
         var mg = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), RowDefinitions = new RowDefinitions("Auto,Auto") };
-        AddMetricCell(mg, 0, 0, S.Download, _speedDlText, new Thickness(0, 0, 4, 6));
-        AddMetricCell(mg, 0, 1, S.Upload, _speedUlText, new Thickness(4, 0, 0, 6));
-        AddMetricCell(mg, 1, 0, $"{S.Ping} / {S.Jitter}", _speedPingText, new Thickness(0, 0, 4, 0));
-        AddMetricCell(mg, 1, 1, S.PacketLoss, _speedLossText, new Thickness(4, 0, 0, 0));
-        stack.Children.Add(mg);
+        AddMetricCell(mg, 0, 0, S.Download, _speedDlText, new Thickness(0, 0, 5, 8));
+        AddMetricCell(mg, 0, 1, S.Upload, _speedUlText, new Thickness(5, 0, 0, 8));
+        AddMetricCell(mg, 1, 0, $"{S.Ping} / {S.Jitter}", _speedPingText, new Thickness(0, 0, 5, 0));
+        AddMetricCell(mg, 1, 1, S.PacketLoss, _speedLossText, new Thickness(5, 0, 0, 0));
 
         _speedMetaText = new TextBlock { Text = "", FontSize = 11.5, Foreground = MutedBrush, TextWrapping = TextWrapping.Wrap };
-        stack.Children.Add(_speedMetaText);
-
-        stack.Children.Add(new TextBlock { Text = S.History, FontSize = 14, FontWeight = FontWeight.SemiBold, Foreground = FgBrush, Margin = new Thickness(0, 6, 0, 0) });
         _speedHistoryPanel = new StackPanel { Spacing = 6 };
-        stack.Children.Add(_speedHistoryPanel);
         RenderSpeedHistory();
 
+        if (IsWide)
+        {
+            var root = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), Margin = new Thickness(24, 20, 24, 20) };
+            var hdr = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = new Thickness(0, 0, 0, 16) };
+            hdr.Children.Add(new StackPanel
+            {
+                Spacing = 2,
+                Children =
+                {
+                    new TextBlock { Text = S.TabSpeed, FontSize = 24, FontWeight = FontWeight.Bold, Foreground = FgBrush },
+                    new TextBlock { Text = S.SpeedSubtitle, FontSize = 12, Foreground = MutedBrush, TextWrapping = TextWrapping.Wrap }
+                }
+            });
+            Grid.SetColumn(routeBadge, 1);
+            hdr.Children.Add(routeBadge);
+            Grid.SetRow(hdr, 0);
+            root.Children.Add(hdr);
+
+            var cols = new Grid { ColumnDefinitions = new ColumnDefinitions("*,18,1.15*") };
+            var left = new StackPanel { Spacing = 12, Children = { gaugeCard, srvCombo, customBox, _speedActionBtn } };
+            Grid.SetColumn(left, 0);
+            cols.Children.Add(left);
+
+            var right = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,Auto,*") };
+            Grid.SetRow(mg, 0); right.Children.Add(mg);
+            _speedMetaText.Margin = new Thickness(2, 10, 2, 12);
+            Grid.SetRow(_speedMetaText, 1); right.Children.Add(_speedMetaText);
+            var hTitle = new TextBlock { Text = S.History, FontSize = 15, FontWeight = FontWeight.SemiBold, Foreground = FgBrush, Margin = new Thickness(0, 0, 0, 8) };
+            Grid.SetRow(hTitle, 2); right.Children.Add(hTitle);
+            var hScroll = new ScrollViewer { Content = _speedHistoryPanel };
+            Grid.SetRow(hScroll, 3); right.Children.Add(hScroll);
+
+            Grid.SetColumn(right, 2);
+            cols.Children.Add(right);
+            Grid.SetRow(cols, 1);
+            root.Children.Add(cols);
+            return root;
+        }
+
+        var scroller = new ScrollViewer();
+        var stack = new StackPanel
+        {
+            Spacing = 10, Margin = new Thickness(16, 14, 16, 10),
+            Children =
+            {
+                new TextBlock { Text = S.TabSpeed, FontSize = 20, FontWeight = FontWeight.Bold, Foreground = FgBrush },
+                new TextBlock { Text = S.SpeedSubtitle, FontSize = 11.5, Foreground = MutedBrush, TextWrapping = TextWrapping.Wrap },
+                routeBadge, gaugeCard, srvCombo, customBox, _speedActionBtn, mg, _speedMetaText,
+                new TextBlock { Text = S.History, FontSize = 14, FontWeight = FontWeight.SemiBold, Foreground = FgBrush, Margin = new Thickness(0, 6, 0, 0) },
+                _speedHistoryPanel
+            }
+        };
         scroller.Content = stack;
         return scroller;
     }
@@ -919,13 +1118,10 @@ public sealed class MainWindow : Window
     private Control BuildSettingsPage()
     {
         var scroller = new ScrollViewer();
-        var stack = new StackPanel { Spacing = 10, Margin = new Thickness(16, 14, 16, 14) };
         var prefs = _vault.Data.Preferences;
 
-        stack.Children.Add(new TextBlock { Text = S.TabSettings, FontSize = 20, FontWeight = FontWeight.Bold, Foreground = FgBrush });
-
-        // Language
-        var langCard = MakeSettingRow(S.Language, new StackPanel
+        var leftCol = new StackPanel { Spacing = 10 };
+        leftCol.Children.Add(MakeSettingRow(S.Language, new StackPanel
         {
             Orientation = Orientation.Horizontal, Spacing = 6,
             Children =
@@ -933,11 +1129,8 @@ public sealed class MainWindow : Window
                 MakeChoiceChip("English", prefs.Language == "en", () => { _vault.Update(v => v.Preferences.Language = "en"); BuildShell(); }),
                 MakeChoiceChip("فارسی", prefs.Language == "fa", () => { _vault.Update(v => v.Preferences.Language = "fa"); BuildShell(); })
             }
-        });
-        stack.Children.Add(langCard);
-
-        // Theme
-        stack.Children.Add(MakeSettingRow(S.Theme, new StackPanel
+        }));
+        leftCol.Children.Add(MakeSettingRow(S.Theme, new StackPanel
         {
             Orientation = Orientation.Horizontal, Spacing = 6,
             Children =
@@ -946,24 +1139,22 @@ public sealed class MainWindow : Window
                 MakeChoiceChip(S.LightMode, !IsDark, () => { _vault.Update(v => v.Preferences.ThemeMode = "light"); BuildShell(); })
             }
         }));
+        leftCol.Children.Add(MakeToggleSetting(S.MatteMode, prefs.MatteLowPowerMode, v => { _vault.Update(x => x.Preferences.MatteLowPowerMode = v); BuildShell(); }));
+        leftCol.Children.Add(MakeToggleSetting(S.KillSwitchSetting, prefs.KillSwitchHold, v => _vault.Update(x => x.Preferences.KillSwitchHold = v)));
+        leftCol.Children.Add(MakeToggleSetting(S.AutoReconnect, prefs.AutoReconnect, v => _vault.Update(x => x.Preferences.AutoReconnect = v)));
+        leftCol.Children.Add(MakeToggleSetting(S.BypassLan, prefs.BypassLan, v => _vault.Update(x => x.Preferences.BypassLan = v)));
+        leftCol.Children.Add(MakeToggleSetting(S.MlabConsent, prefs.MlabConsentGiven, v => _vault.Update(x => x.Preferences.MlabConsentGiven = v)));
 
-        stack.Children.Add(MakeToggleSetting(S.MatteMode, prefs.MatteLowPowerMode, v => { _vault.Update(x => x.Preferences.MatteLowPowerMode = v); BuildShell(); }));
-        stack.Children.Add(MakeToggleSetting(S.KillSwitchSetting, prefs.KillSwitchHold, v => _vault.Update(x => x.Preferences.KillSwitchHold = v)));
-        stack.Children.Add(MakeToggleSetting(S.AutoReconnect, prefs.AutoReconnect, v => _vault.Update(x => x.Preferences.AutoReconnect = v)));
-        stack.Children.Add(MakeToggleSetting(S.BypassLan, prefs.BypassLan, v => _vault.Update(x => x.Preferences.BypassLan = v)));
-        stack.Children.Add(MakeToggleSetting(S.MlabConsent, prefs.MlabConsentGiven, v => _vault.Update(x => x.Preferences.MlabConsentGiven = v)));
-
-        // DNS & MTU
         var dnsBox = new TextBox { Text = prefs.GlobalDns, Width = 170, CornerRadius = new CornerRadius(10) };
         dnsBox.LostFocus += (_, _) => _vault.Update(v => v.Preferences.GlobalDns = dnsBox.Text?.Trim() ?? "1.1.1.1");
-        stack.Children.Add(MakeSettingRow(S.GlobalDns, dnsBox));
+        leftCol.Children.Add(MakeSettingRow(S.GlobalDns, dnsBox));
 
         var mtuBox = new TextBox { Text = prefs.GlobalMtu.ToString(), Width = 90, CornerRadius = new CornerRadius(10) };
         mtuBox.LostFocus += (_, _) => { if (int.TryParse(mtuBox.Text, out var m)) _vault.Update(v => v.Preferences.GlobalMtu = Math.Clamp(m, 1280, 9000)); };
-        stack.Children.Add(MakeSettingRow(S.GlobalMtu, mtuBox));
+        leftCol.Children.Add(MakeSettingRow(S.GlobalMtu, mtuBox));
 
-        // Storage path card (Program Files\IranVPN\data\ on Windows!)
-        stack.Children.Add(MakeCard(new StackPanel
+        var rightCol = new StackPanel { Spacing = 10 };
+        rightCol.Children.Add(MakeCard(new StackPanel
         {
             Spacing = 3,
             Children =
@@ -972,16 +1163,13 @@ public sealed class MainWindow : Window
                 new TextBlock { Text = AppPaths.DataDir, FontSize = 11, Foreground = AccentBrush, TextWrapping = TextWrapping.Wrap }
             }
         }));
+        rightCol.Children.Add(MakeCard(new TextBlock { Text = S.PrivacyNote, FontSize = 11.5, Foreground = MutedBrush, TextWrapping = TextWrapping.Wrap }));
 
-        // Honest Privacy notice
-        stack.Children.Add(MakeCard(new TextBlock { Text = S.PrivacyNote, FontSize = 11.5, Foreground = MutedBrush, TextWrapping = TextWrapping.Wrap }));
-
-        // Diagnostics & Wipe
         var diagPanel = new StackPanel { Spacing = 6 };
         diagPanel.Children.Add(new TextBlock { Text = S.Diagnostics, FontSize = 13, FontWeight = FontWeight.SemiBold, Foreground = FgBrush });
         var logBox = new TextBox
         {
-            IsReadOnly = true, AcceptsReturn = true, Height = 120, FontSize = 10.5,
+            IsReadOnly = true, AcceptsReturn = true, Height = IsWide ? 220 : 120, FontSize = 10.5,
             FontFamily = new FontFamily("monospace"),
             Text = string.Join("\n", _engine.GetLogs().Select(l => $"[{l.Timestamp}] {l.Level}/{l.Tag}: {l.Message}")),
             Background = CardAltBrush
@@ -996,14 +1184,30 @@ public sealed class MainWindow : Window
                 MakeDangerButton(S.WipeVault, () => { _engine.Disconnect(); _vault.WipeAll(); ShowToast("Vault wiped."); RenderActiveTab(); })
             }
         });
-        stack.Children.Add(MakeCard(diagPanel));
+        rightCol.Children.Add(MakeCard(diagPanel));
 
-        // Author credit footer
         var footer = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, Spacing = 2, Margin = new Thickness(0, 6) };
         footer.Children.Add(new TextBlock { Text = $"{AppMeta.Name} v{AppMeta.Version} · sing-box {AppMeta.SingBoxVersion}", FontSize = 11, Foreground = MutedBrush, HorizontalAlignment = HorizontalAlignment.Center });
         footer.Children.Add(MakeLinkButton(AppMeta.AuthorCredit, 12, LinkBrush));
-        stack.Children.Add(footer);
+        rightCol.Children.Add(footer);
 
+        if (IsWide)
+        {
+            var outer = new StackPanel { Spacing = 16, Margin = new Thickness(24, 20, 24, 20) };
+            outer.Children.Add(new TextBlock { Text = S.TabSettings, FontSize = 24, FontWeight = FontWeight.Bold, Foreground = FgBrush });
+            var cols = new Grid { ColumnDefinitions = new ColumnDefinitions("*,18,*") };
+            Grid.SetColumn(leftCol, 0); cols.Children.Add(leftCol);
+            Grid.SetColumn(rightCol, 2); cols.Children.Add(rightCol);
+            outer.Children.Add(cols);
+            scroller.Content = outer;
+            return scroller;
+        }
+
+        var stack = new StackPanel
+        {
+            Spacing = 10, Margin = new Thickness(16, 14, 16, 14),
+            Children = { new TextBlock { Text = S.TabSettings, FontSize = 20, FontWeight = FontWeight.Bold, Foreground = FgBrush }, leftCol, rightCol }
+        };
         scroller.Content = stack;
         return scroller;
     }
@@ -1019,10 +1223,11 @@ public sealed class MainWindow : Window
             BorderBrush = BorderBrushCard,
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(22),
-            Padding = new Thickness(16),
-            Margin = new Thickness(18, 28),
-            MaxWidth = 460,
-            MaxHeight = 680,
+            Padding = new Thickness(18),
+            Margin = new Thickness(20, 24),
+            MinWidth = IsWide ? 440 : 0,
+            MaxWidth = IsUltraWide ? 720 : (IsWide ? 600 : 460),
+            MaxHeight = Math.Max(520, (Bounds.Height > 100 ? Bounds.Height : 680) - 56),
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center
         };
@@ -1771,6 +1976,25 @@ public sealed class MainWindow : Window
             _homePowerHalo.Background = BrushOf(halo);
         }
         if (_homeRouteBadge != null) _homeRouteBadge.Text = snap.RouteMode;
+        if (_sidebarStatusText != null)
+        {
+            _sidebarStatusText.Text = snap.Phase switch
+            {
+                "CONNECTED" => S.Connected,
+                "CONNECTING" => S.Connecting,
+                "KILL_SWITCH_HOLD" => S.KillSwitchHold,
+                "ERROR" => S.ErrorState,
+                _ => S.Disconnected
+            };
+            _sidebarStatusText.Foreground = snap.Phase switch
+            {
+                "CONNECTED" => GreenBrush,
+                "CONNECTING" => AccentBrush,
+                "KILL_SWITCH_HOLD" or "ERROR" => RedBrush,
+                _ => FgBrush
+            };
+        }
+        if (_sidebarRouteText != null) _sidebarRouteText.Text = string.IsNullOrEmpty(snap.ExitIp) ? snap.RouteMode : $"{snap.RouteMode} · {snap.ExitIp}";
         if (_homeRouteHint != null)
             _homeRouteHint.Text = prefs.FullTunnelMode
                 ? (snap.IsElevated ? "TUN (Full Tunnel · Elevated)" : "System Proxy (Standard User)")

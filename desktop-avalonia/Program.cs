@@ -8,6 +8,8 @@ internal static class Program
     public static bool SplashShownThisProcess { get; set; }
     public static string? InitialTabOverride { get; private set; }
     public static string? EditProtoOverride { get; private set; }
+    public static int? WidthOverride { get; private set; }
+    public static int? HeightOverride { get; private set; }
     public static bool SkipSplash { get; private set; }
 
     [STAThread]
@@ -21,6 +23,15 @@ internal static class Program
             if (a == "--skip-splash") SkipSplash = true;
             if (a.StartsWith("--tab=")) InitialTabOverride = a[6..];
             if (a.StartsWith("--edit-proto=")) EditProtoOverride = a[13..];
+            if (a.StartsWith("--size="))
+            {
+                var parts = a[7..].Split('x', 'X');
+                if (parts.Length == 2 && int.TryParse(parts[0], out var w) && int.TryParse(parts[1], out var h))
+                {
+                    WidthOverride = w;
+                    HeightOverride = h;
+                }
+            }
         }
 
         BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);

@@ -180,139 +180,212 @@ fun HomeScreen(
             if (s.isFa) "Split / LAN Bypass" else "Split / LAN Bypass"
     }
 
-    // Strictly non-scrolling single-page Column leaving safe clearance for floating tab bar (94.dp)
-    Column(
+    // Strictly non-scrolling responsive layout:
+    // - Compact phones (< 600.dp): single-page fixed vertical layout
+    // - Tablets / foldables / landscape (>= 600.dp): balanced 2-column full-width dashboard
+    androidx.compose.foundation.layout.BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 94.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.SpaceBetween
+            .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 94.dp)
     ) {
-        // 1. Compact Header Bar with Iran VPN Mark, Name & Clickable Author Link
+        val isWide = maxWidth >= 600.dp
         val uriHandler = LocalUriHandler.current
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Image(
-                    painter = painterResource(id = R.drawable.iran_vpn_mark),
-                    contentDescription = s.appName,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                )
-                Spacer(Modifier.width(10.dp))
-                Column {
-                    Text(
-                        text = if (s.isFa) "ایران وی‌پی‌ان · Iran VPN" else "Iran VPN",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+
+        val headerBlock: @Composable () -> Unit = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Image(
+                        painter = painterResource(id = R.drawable.iran_vpn_mark),
+                        contentDescription = s.appName,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(10.dp))
                     )
-                    Text(
-                        text = "Created by Amirali Jebelli",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                        textDecoration = TextDecoration.Underline,
-                        color = GlassBlueConnecting,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.clickable {
-                            runCatching { uriHandler.openUri("https://github.com/amraliiu88") }
-                        }
-                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column {
+                        Text(
+                            text = if (s.isFa) "ایران وی‌پی‌ان · Iran VPN" else "Iran VPN",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "Created by Amirali Jebelli",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            textDecoration = TextDecoration.Underline,
+                            color = GlassBlueConnecting,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.clickable {
+                                runCatching { uriHandler.openUri("https://github.com/amraliiu88") }
+                            }
+                        )
+                    }
                 }
-            }
-            if (stats.networkLabel.isNotBlank()) {
-                LiquidGlassSurface(shape = RoundedCornerShape(50), elevated = false) {
-                    Text(
-                        text = stats.networkLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+                if (stats.networkLabel.isNotBlank()) {
+                    LiquidGlassSurface(shape = RoundedCornerShape(50), elevated = false) {
+                        Text(
+                            text = stats.networkLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
                 }
             }
         }
 
-        // 2. Centered Flexible Connect Orb
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(contentAlignment = Alignment.Center, modifier = Modifier.size(182.dp)) {
-                    if (!glassCfg.matteLowPowerMode) {
-                        Box(
-                            modifier = Modifier
-                                .size(176.dp)
-                                .scale(pulseScale)
-                                .clip(CircleShape)
-                                .background(
-                                    Brush.radialGradient(
-                                        listOf(statusColor.copy(alpha = 0.28f), statusColor.copy(alpha = 0.06f), Color.Transparent)
+        val orbBlock: @Composable (Modifier) -> Unit = { orbMod ->
+            Box(contentAlignment = Alignment.Center, modifier = orbMod) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(if (isWide) 198.dp else 182.dp)) {
+                        if (!glassCfg.matteLowPowerMode) {
+                            Box(
+                                modifier = Modifier
+                                    .size(if (isWide) 190.dp else 176.dp)
+                                    .scale(pulseScale)
+                                    .clip(CircleShape)
+                                    .background(
+                                        Brush.radialGradient(
+                                            listOf(statusColor.copy(alpha = 0.28f), statusColor.copy(alpha = 0.06f), Color.Transparent)
+                                        )
                                     )
-                                )
-                                .border(1.2.dp, statusColor.copy(alpha = 0.35f), CircleShape)
-                        )
-                    }
-                    LiquidGlassSurface(
-                        shape = CircleShape,
-                        tint = statusColor,
-                        modifier = Modifier
-                            .size(142.dp)
-                            .liquidPressBounce()
-                            .clickable(onClick = onToggleConnect)
-                    ) {
-                        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Icon(
-                                    imageVector = Icons.Rounded.PowerSettingsNew,
-                                    contentDescription = statusText,
-                                    tint = statusColor,
-                                    modifier = Modifier.size(48.dp)
-                                )
-                                Spacer(Modifier.height(4.dp))
-                                Text(
-                                    text = when (phase) {
-                                        TunnelPhase.CONNECTED, TunnelPhase.KILL_SWITCH_HOLD -> s.disconnect
-                                        TunnelPhase.CONNECTING, TunnelPhase.RECONNECTING, TunnelPhase.FAILOVER_SWITCHING -> s.connecting
-                                        else -> s.connect
-                                    },
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = statusColor
-                                )
+                                    .border(1.2.dp, statusColor.copy(alpha = 0.35f), CircleShape)
+                            )
+                        }
+                        LiquidGlassSurface(
+                            shape = CircleShape,
+                            tint = statusColor,
+                            modifier = Modifier
+                                .size(if (isWide) 156.dp else 142.dp)
+                                .liquidPressBounce()
+                                .clickable(onClick = onToggleConnect)
+                        ) {
+                            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.PowerSettingsNew,
+                                        contentDescription = statusText,
+                                        tint = statusColor,
+                                        modifier = Modifier.size(48.dp)
+                                    )
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(
+                                        text = when (phase) {
+                                            TunnelPhase.CONNECTED, TunnelPhase.KILL_SWITCH_HOLD -> s.disconnect
+                                            TunnelPhase.CONNECTING, TunnelPhase.RECONNECTING, TunnelPhase.FAILOVER_SWITCHING -> s.connecting
+                                            else -> s.connect
+                                        },
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = statusColor
+                                    )
+                                }
                             }
                         }
                     }
-                }
-                if (!stats.lastError.isNullOrBlank()) {
-                    Text(
-                        text = stats.lastError.orEmpty(),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (phase == TunnelPhase.KILL_SWITCH_HOLD) AmberWarn else CrimsonError,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 8.dp)
-                    )
+                    if (!stats.lastError.isNullOrBlank()) {
+                        Text(
+                            text = stats.lastError.orEmpty(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (phase == TunnelPhase.KILL_SWITCH_HOLD) AmberWarn else CrimsonError,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 8.dp)
+                        )
+                    }
                 }
             }
         }
 
-        // 3. Compact Bottom Telemetry Cluster (Full Tunnel Switch + Active Config + Stats + Sparkline)
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
+        if (isWide) {
+            Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                headerBlock()
+                Row(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    LiquidGlassSurface(
+                        shape = RoundedCornerShape(24.dp),
+                        modifier = Modifier.weight(0.95f).fillMaxSize()
+                    ) {
+                        orbBlock(Modifier.fillMaxSize())
+                    }
+                    Column(
+                        modifier = Modifier.weight(1.15f).fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically)
+                    ) {
+                        HomeTelemetryCluster(
+                            phase = phase, stats = stats, selectedProfile = selectedProfile,
+                            fullTunnelEnabled = fullTunnelEnabled, routeDescription = routeDescription,
+                            elapsedSec = elapsedSec, activeLatencyMs = activeLatencyMs,
+                            activeLatencyType = activeLatencyType, activeFailed = activeFailed,
+                            onToggleFullTunnel = onToggleFullTunnel,
+                            onOpenPicker = { if (profiles.isNotEmpty()) showQuickPicker = true else onOpenProfiles() }
+                        )
+                    }
+                }
+            }
+        } else {
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                headerBlock()
+                orbBlock(Modifier.weight(1f).fillMaxWidth())
+                Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    HomeTelemetryCluster(
+                        phase = phase, stats = stats, selectedProfile = selectedProfile,
+                        fullTunnelEnabled = fullTunnelEnabled, routeDescription = routeDescription,
+                        elapsedSec = elapsedSec, activeLatencyMs = activeLatencyMs,
+                        activeLatencyType = activeLatencyType, activeFailed = activeFailed,
+                        onToggleFullTunnel = onToggleFullTunnel,
+                        onOpenPicker = { if (profiles.isNotEmpty()) showQuickPicker = true else onOpenProfiles() }
+                    )
+                }
+            }
+        }
+        if (showQuickPicker) {
+            HomeQuickPickerDialog(
+                profiles = profiles,
+                selectedProfile = selectedProfile,
+                onSelectProfile = onSelectProfile,
+                onDismiss = { showQuickPicker = false }
+            )
+        }
+    }
+}
+
+@Composable
+private fun HomeTelemetryCluster(
+    phase: TunnelPhase,
+    stats: TunnelStats,
+    selectedProfile: VpnProfile?,
+    fullTunnelEnabled: Boolean,
+    routeDescription: String,
+    elapsedSec: Long,
+    activeLatencyMs: Long?,
+    activeLatencyType: LatencyProbeType,
+    activeFailed: Boolean,
+    onToggleFullTunnel: (Boolean) -> Unit,
+    onOpenPicker: () -> Unit
+) {
+    val s = LocalAppStrings.current
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
             // Full Tunnel Switch directly on Home (ON by default)
             Surface(
                 modifier = Modifier.fillMaxWidth(),
@@ -368,9 +441,7 @@ fun HomeScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
-                    .clickable {
-                        if (profiles.isNotEmpty()) showQuickPicker = true else onOpenProfiles()
-                    },
+                    .clickable(onClick = onOpenPicker),
                 shape = RoundedCornerShape(16.dp),
                 color = MaterialTheme.colorScheme.surface
             ) {
@@ -562,9 +633,16 @@ fun HomeScreen(
         }
     }
 
-    if (showQuickPicker) {
-        AlertDialog(
-            onDismissRequest = { showQuickPicker = false },
+@Composable
+private fun HomeQuickPickerDialog(
+    profiles: List<VpnProfile>,
+    selectedProfile: VpnProfile?,
+    onSelectProfile: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val s = LocalAppStrings.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
             containerColor = MaterialTheme.colorScheme.surface,
             title = { Text(if (s.isFa) "انتخاب سریع سرور" else "Quick Server Switch") },
             text = {
@@ -578,7 +656,7 @@ fun HomeScreen(
                                 .background(if (isSel) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
                                 .clickable {
                                     onSelectProfile(p.id)
-                                    showQuickPicker = false
+                                    onDismiss()
                                 }
                                 .padding(horizontal = 10.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -608,10 +686,9 @@ fun HomeScreen(
                 }
             },
             confirmButton = {
-                OutlinedButton(onClick = { showQuickPicker = false }) { Text(s.cancel) }
+                OutlinedButton(onClick = onDismiss) { Text(s.cancel) }
             }
         )
-    }
 }
 
 @Composable

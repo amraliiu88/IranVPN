@@ -393,14 +393,16 @@ fun ProfilesScreen(
                 }
             }
 
-            // Compact Config Cards List
-            LazyColumn(
+            // Responsive Config Cards Grid (1 col phones, 2-3 cols tablets/landscape!)
+            androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+                columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(minSize = 310.dp),
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 124.dp),
-                verticalArrangement = Arrangement.spacedBy(7.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 if (filtered.isEmpty()) {
-                    item {
+                    item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
                         Card(
                             shape = RoundedCornerShape(16.dp),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
@@ -424,7 +426,8 @@ fun ProfilesScreen(
                         }
                     }
                 } else {
-                    items(filtered, key = { it.id }) { profile ->
+                    items(filtered.size, key = { filtered[it].id }) { idx ->
+                        val profile = filtered[idx]
                         CompactConfigCard(
                             profile = profile,
                             isSelected = profile.id == selectedProfileId,
