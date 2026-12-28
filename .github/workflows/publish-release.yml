@@ -1,0 +1,52 @@
+name: Publish v1.0.4 Pre-release Assets
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/publish-release.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: v1.0.4
+    steps:
+      - name: Download verified v1.0.4 assets and upload to GitHub Pre-release
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/rel && cd /tmp/rel
+
+          dl() {
+            local name="$1" id="$2" expected="$3"
+            echo "Downloading $name ($id)..."
+            curl -fSL --retry 4 --retry-delay 3 \
+              -o "$name" \
+              "https://drive.usercontent.google.com/download?id=${id}&export=download&confirm=t"
+            local actual
+            actual=$(sha256sum "$name" | awk '{print $1}')
+            echo "SHA256 $name: $actual (expected $expected)"
+            test "$actual" = "$expected"
+            echo "$actual  $name" >> SHA256SUMS.txt
+          }
+
+          : > SHA256SUMS.txt
+          dl "IranVPN-Android.apk" "1O4_AT0Sq3njykFnxRlD_fNR2E5IW3SYK" "f322223ffcc3a6e0fc4f8cfa48e23492189e3e53b74b3f7977b212b57d3a6870"
+          dl "IranVPN-Windows-Setup.exe" "1Kfguwx7ft5tgGn7k737-GDqcIX0krFKH" "18900c845b427a0d1a74df1f3072500a2c56e13399f03342a987c69eeccaa751"
+          dl "IranVPN-Linux.deb" "10nVQH265IUo3rH8H4QvSsfcMN-likX17" "8594b47f0cd0f1f3c7553bd02d46cf9b394713b256de1b5ca4b659ecd60890f2"
+          dl "IranVPN-macOS.zip" "1__XNUIOdbGVXAnUGHyXEOadi5NiSLF5J" "4eb38ba4f9e446cff12422f8e800f936b42516f6e49af1f5874b6651ac93f18c"
+          dl "android-native-libs-v1.0.0.tar.gz" "1W8A3paSxUyThD4zmJIQFta-SiX_LjAEO" "31f6d10bc04d96a20ef00f206871892b2769b1284cce227a593dd5c03997263d"
+
+          ls -lh
+          gh release upload "$TAG" --repo "${{ github.repository }}" --clobber \
+            IranVPN-Android.apk \
+            IranVPN-Windows-Setup.exe \
+            IranVPN-Linux.deb \
+            IranVPN-macOS.zip \
+            android-native-libs-v1.0.0.tar.gz \
+            SHA256SUMS.txt
+          # Keep v1.0.4 as a Pre-release (do NOT mark --latest until real Windows x64 test passes!)
