@@ -41,6 +41,12 @@ def run(cmd, cwd=None, env=None):
 
 def publish_all():
     STAGE.mkdir(parents=True, exist_ok=True)
+    cache_desk = ROOT / ".cache-engines" / "desktop"
+    ovpn_msis = {
+        "win-x64": ROOT / ".cache-engines" / "openvpn" / "OpenVPN-2.7.10-I001-amd64.msi",
+        "win-x86": ROOT / ".cache-engines" / "openvpn" / "OpenVPN-2.7.10-I001-x86.msi",
+        "win-arm64": ROOT / ".cache-engines" / "openvpn" / "OpenVPN-2.7.10-I001-arm64.msi",
+    }
     for rid, sb_src, sb_dst in TARGETS:
         dest = STAGE / rid
         if dest.exists():
@@ -62,6 +68,26 @@ def publish_all():
             main_bin = dest / "IranVPN"
             if main_bin.exists():
                 os.chmod(main_bin, 0o755)
+        else:
+            # Bundle complete offline Windows engines directly into core/
+            ovpn_src = cache_desk / "ovpn" / rid
+            if ovpn_src.exists():
+                shutil.copytree(ovpn_src, core_dir / "openvpn", dirs_exist_ok=True)
+            xray_src = cache_desk / "xray" / rid
+            if xray_src.exists():
+                shutil.copytree(xray_src, core_dir / "xray", dirs_exist_ok=True)
+            # OpenConnect: native win-x64 on x64 & ARM64 (emulated), win-x86 (v1.5.3) on x86
+            oc_rid = "win-x86" if rid == "win-x86" else "win-x64"
+            oc_src = cache_desk / "openconnect" / oc_rid
+            if oc_src.exists():
+                shutil.copytree(oc_src, core_dir / "openconnect", dirs_exist_ok=True)
+            # Keep official signed OpenVPN MSI inside core/installers/ for offline install & Repair Dependencies
+            msi_src = ovpn_msis.get(rid)
+            if msi_src and msi_src.exists():
+                inst_dir = core_dir / "installers"
+                inst_dir.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(msi_src, inst_dir / "openvpn-setup.msi")
+
         # Ensure clean writable data/ dir exists (no stale test vault)
         data_dir = dest / "data"
         data_dir.mkdir(parents=True, exist_ok=True)
@@ -126,7 +152,7 @@ def build_linux_deb():
     installed_kb = sum(f.stat().st_size for f in opt.rglob("*") if f.is_file()) // 1024
     (debian / "control").write_text(
         "Package: iranvpn\n"
-        "Version: 1.0.2\n"
+        "Version: 1.0.3\n"
         "Section: net\n"
         "Priority: optional\n"
         "Architecture: amd64\n"
@@ -221,8 +247,8 @@ def build_macos_zip():
         '  <key>CFBundleName</key><string>Iran VPN</string>\n'
         '  <key>CFBundleDisplayName</key><string>Iran VPN</string>\n'
         '  <key>CFBundleIdentifier</key><string>org.omnitunnel.iranvpn</string>\n'
-        '  <key>CFBundleVersion</key><string>1.0.2</string>\n'
-        '  <key>CFBundleShortVersionString</key><string>1.0.2</string>\n'
+        '  <key>CFBundleVersion</key><string>1.0.3</string>\n'
+        '  <key>CFBundleShortVersionString</key><string>1.0.3</string>\n'
         '  <key>CFBundlePackageType</key><string>APPL</string>\n'
         '  <key>CFBundleExecutable</key><string>IranVPN</string>\n'
         '  <key>CFBundleIconFile</key><string>IranVPN.icns</string>\n'

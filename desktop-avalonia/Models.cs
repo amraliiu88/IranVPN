@@ -6,9 +6,11 @@ namespace IranVPN;
 public static class AppMeta
 {
     public const string Name = "Iran VPN";
-    public const string Version = "1.0.2";
+    public const string Version = "1.0.3";
     public const string SingBoxVersion = "1.14.11";
+    public const string XrayVersion = "26.12.22";
     public const string OpenVpnVersion = "2.7.10";
+    public const string OpenConnectVersion = "9.12";
     public const string AuthorCredit = "Created by Amirali Jebelli";
     public const string AuthorGitHubUrl = "https://github.com/amraliiu88";
 }

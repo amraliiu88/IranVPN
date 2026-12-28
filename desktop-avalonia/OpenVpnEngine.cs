@@ -32,21 +32,41 @@ public sealed class OpenVpnEngine : IDisposable
         var exeName = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "openvpn.exe" : "openvpn";
         var candidates = new List<string>
         {
+            Path.Combine(AppPaths.CoreDir, "openvpn", "bin", exeName),
+            Path.Combine(AppPaths.CoreDir, "openvpn", exeName),
             Path.Combine(AppPaths.CoreDir, exeName),
+            Path.Combine(AppPaths.DataDir, "core", "openvpn", "bin", exeName),
             Path.Combine(AppPaths.DataDir, "core", exeName),
         };
 
         if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
         {
+            // Check official OpenVPN Windows Registry keys in both 64-bit & 32-bit views
+            foreach (var sub in new[] { @"SOFTWARE\OpenVPN", @"SOFTWARE\WOW6432Node\OpenVPN" })
+            {
+                var exePath = DependencyManager.ReadWindowsRegistryValue(sub, "exe_path");
+                if (!string.IsNullOrWhiteSpace(exePath)) candidates.Add(exePath);
+                var binDir = DependencyManager.ReadWindowsRegistryValue(sub, "bin_dir");
+                if (!string.IsNullOrWhiteSpace(binDir)) candidates.Add(Path.Combine(binDir, "openvpn.exe"));
+                var rootDir = DependencyManager.ReadWindowsRegistryValue(sub, "");
+                if (!string.IsNullOrWhiteSpace(rootDir)) candidates.Add(Path.Combine(rootDir, "bin", "openvpn.exe"));
+            }
+
             var pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
             var pf86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
-            if (!string.IsNullOrEmpty(pf))
+            var localApp = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            var userProf = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            foreach (var baseDir in new[] { pf, pf86 })
             {
-                candidates.Add(Path.Combine(pf, "OpenVPN", "bin", "openvpn.exe"));
-                candidates.Add(Path.Combine(pf, "OpenVPN Connect", "openvpn.exe"));
+                if (string.IsNullOrEmpty(baseDir)) continue;
+                candidates.Add(Path.Combine(baseDir, "OpenVPN", "bin", "openvpn.exe"));
+                candidates.Add(Path.Combine(baseDir, "OpenVPN Connect", "openvpn.exe"));
             }
-            if (!string.IsNullOrEmpty(pf86))
-                candidates.Add(Path.Combine(pf86, "OpenVPN", "bin", "openvpn.exe"));
+            if (!string.IsNullOrEmpty(localApp))
+                candidates.Add(Path.Combine(localApp, "Programs", "OpenVPN", "bin", "openvpn.exe"));
+            if (!string.IsNullOrEmpty(userProf))
+                candidates.Add(Path.Combine(userProf, "scoop", "apps", "openvpn", "current", "bin", "openvpn.exe"));
+            candidates.Add(@"C:\ProgramData\chocolatey\bin\openvpn.exe");
         }
         else if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
         {
@@ -64,9 +84,17 @@ public sealed class OpenVpnEngine : IDisposable
         }
 
         foreach (var c in candidates)
-            if (File.Exists(c)) return c;
+        {
+            try { if (!string.IsNullOrWhiteSpace(c) && File.Exists(c)) return c; } catch { }
+        }
 
         return FindInPath(exeName);
+    }
+
+    public static bool NeedsLegacyProvider(string rawConfig)
+    {
+        if (string.IsNullOrWhiteSpace(rawConfig)) return false;
+        return Regex.IsMatch(rawConfig, @"(?mi)^\s*(cipher\s+(BF-CBC|DES-|CAST5|RC2|IDEA)|auth\s+MD5)\b");
     }
 
     internal static string? FindInPath(string exeName)
@@ -173,6 +201,10 @@ public sealed class OpenVpnEngine : IDisposable
         if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows) || NeedsDisableDco(raw))
             sb.AppendLine("disable-dco");
 
+        // Load OpenSSL 3 legacy provider when connecting to old BF-CBC/DES/MD5 servers
+        if (NeedsLegacyProvider(raw))
+            sb.AppendLine("providers legacy default");
+
         // Block DNS leaks on Windows when full tunnel is active
         if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
             sb.AppendLine("block-outside-dns");
@@ -200,6 +232,12 @@ public sealed class OpenVpnEngine : IDisposable
         Stop();
 
         var binary = FindBinary() ?? throw new InvalidOperationException(BuildMissingBinaryMessage());
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+        {
+            var (drvOk, drvDetail) = DependencyManager.CheckWindowsTapDriver();
+            if (!drvOk)
+                log("WARN", "OpenVPN", $"Driver check warning: {drvDetail}. Open Settings -> Repair Dependencies if tunnel fails to open.");
+        }
         var runtimeDir = Path.Combine(AppPaths.DataDir, "runtime");
         Directory.CreateDirectory(runtimeDir);
 

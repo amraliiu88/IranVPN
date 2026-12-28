@@ -9,7 +9,7 @@
     <ApplicationIcon>Assets\IranVPN.ico</ApplicationIcon>
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
     <AvaloniaUseCompiledBindingsByDefault>false</AvaloniaUseCompiledBindingsByDefault>
-    <Version>1.0.2</Version>
+    <Version>1.0.3</Version>
     <Product>Iran VPN</Product>
     <Authors>Amirali Jebelli</Authors>
     <Company>Amirali Jebelli</Company>

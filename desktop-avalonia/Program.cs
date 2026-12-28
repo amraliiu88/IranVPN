@@ -17,6 +17,12 @@ internal static class Program
     {
         if (args.Contains("--self-test"))
             return RunSelfTest();
+        if (args.Contains("--check-deps"))
+        {
+            var items = DependencyManager.InspectAll();
+            Console.WriteLine(JsonSerializer.Serialize(items, new JsonSerializerOptions { WriteIndented = true }));
+            return items.Any(i => i.Status == "MISSING" && i.Name == "sing-box") ? 1 : 0;
+        }
 
         foreach (var a in args)
         {
@@ -207,6 +213,14 @@ internal static class Program
         if (!ocArgs.Contains("--passwd-on-stdin") || ocArgs.Any(a => a.Contains("TopSecretPass99")))
         { Console.Error.WriteLine("FAIL OpenConnectEngine password leaked into argv!"); return 14; }
         Console.WriteLine($"  PASS OpenConnectEngine stdin-only secret args (binary={OpenConnectEngine.FindBinary() ?? "not-installed"})");
+
+        // Verify OpenSSL 3 legacy provider auto-detection & DependencyManager report
+        if (!OpenVpnEngine.NeedsLegacyProvider("cipher BF-CBC\nauth MD5") || OpenVpnEngine.NeedsLegacyProvider("cipher AES-256-GCM"))
+        { Console.Error.WriteLine("FAIL OpenVpnEngine.NeedsLegacyProvider check"); return 15; }
+        var deps = DependencyManager.InspectAll();
+        if (deps.Count == 0 || !deps.Any(d => d.Name == "sing-box"))
+        { Console.Error.WriteLine("FAIL DependencyManager.InspectAll check"); return 16; }
+        Console.WriteLine($"  PASS DependencyManager ({deps.Count} items inspected) & OpenSSL legacy provider check");
 
         // Verify AES-256-GCM vault roundtrip
         var vs = new VaultStore();

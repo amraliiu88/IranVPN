@@ -1165,11 +1165,72 @@ public sealed class MainWindow : Window
         }));
         rightCol.Children.Add(MakeCard(new TextBlock { Text = S.PrivacyNote, FontSize = 11.5, Foreground = MutedBrush, TextWrapping = TextWrapping.Wrap }));
 
+        // Dependencies & Repair card (live engine + driver health + one-click offline repair)
+        var depRows = new StackPanel { Spacing = 5 };
+        void RenderDeps()
+        {
+            depRows.Children.Clear();
+            foreach (var item in DependencyManager.InspectAll())
+            {
+                var dotColor = item.Status switch
+                {
+                    "OK" => Brushes.LimeGreen,
+                    "WARN" => Brushes.Goldenrod,
+                    _ => Brushes.IndianRed
+                };
+                var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
+                var dot = new Border
+                {
+                    Width = 8, Height = 8, CornerRadius = new CornerRadius(4),
+                    Background = dotColor, Margin = new Thickness(0, 5, 8, 0),
+                    VerticalAlignment = VerticalAlignment.Top
+                };
+                Grid.SetColumn(dot, 0);
+                row.Children.Add(dot);
+                var info = new StackPanel { Spacing = 1 };
+                info.Children.Add(new TextBlock { Text = $"{item.Name} — {item.VersionOrDetail}", FontSize = 11.5, FontWeight = FontWeight.SemiBold, Foreground = FgBrush, TextWrapping = TextWrapping.Wrap });
+                info.Children.Add(new TextBlock { Text = item.PathOrHint, FontSize = 10, Foreground = MutedBrush, TextWrapping = TextWrapping.Wrap });
+                Grid.SetColumn(info, 1);
+                row.Children.Add(info);
+                var badge = new TextBlock { Text = item.Status, FontSize = 10, FontWeight = FontWeight.Bold, Foreground = dotColor, Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+                Grid.SetColumn(badge, 2);
+                row.Children.Add(badge);
+                depRows.Children.Add(row);
+            }
+        }
+        RenderDeps();
+
+        var repairStatus = new TextBlock { FontSize = 11, Foreground = MutedBrush, TextWrapping = TextWrapping.Wrap, IsVisible = false };
+        var depCard = new StackPanel { Spacing = 8 };
+        depCard.Children.Add(new TextBlock { Text = "Engines & Dependencies", FontSize = 13, FontWeight = FontWeight.SemiBold, Foreground = FgBrush });
+        depCard.Children.Add(depRows);
+        depCard.Children.Add(repairStatus);
+        depCard.Children.Add(new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = 8,
+            Children =
+            {
+                MakeSecondaryButton("Check Again", () => { DependencyManager.WriteStatusReport(); RenderDeps(); ShowToast("Dependency status refreshed."); }),
+                MakeAccentButton("Repair Dependencies", async () =>
+                {
+                    repairStatus.IsVisible = true;
+                    repairStatus.Foreground = MutedBrush;
+                    repairStatus.Text = "Running dependency check / official OpenVPN MSI repair...";
+                    var (ok, msg) = await DependencyManager.RepairDependenciesAsync();
+                    repairStatus.Foreground = ok ? Brushes.LimeGreen : Brushes.IndianRed;
+                    repairStatus.Text = msg;
+                    RenderDeps();
+                    ShowToast(msg, !ok);
+                })
+            }
+        });
+        rightCol.Children.Add(MakeCard(depCard));
+
         var diagPanel = new StackPanel { Spacing = 6 };
         diagPanel.Children.Add(new TextBlock { Text = S.Diagnostics, FontSize = 13, FontWeight = FontWeight.SemiBold, Foreground = FgBrush });
         var logBox = new TextBox
         {
-            IsReadOnly = true, AcceptsReturn = true, Height = IsWide ? 220 : 120, FontSize = 10.5,
+            IsReadOnly = true, AcceptsReturn = true, Height = IsWide ? 190 : 120, FontSize = 10.5,
             FontFamily = new FontFamily("monospace"),
             Text = string.Join("\n", _engine.GetLogs().Select(l => $"[{l.Timestamp}] {l.Level}/{l.Tag}: {l.Message}")),
             Background = CardAltBrush
@@ -1187,7 +1248,7 @@ public sealed class MainWindow : Window
         rightCol.Children.Add(MakeCard(diagPanel));
 
         var footer = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, Spacing = 2, Margin = new Thickness(0, 6) };
-        footer.Children.Add(new TextBlock { Text = $"{AppMeta.Name} v{AppMeta.Version} · sing-box {AppMeta.SingBoxVersion}", FontSize = 11, Foreground = MutedBrush, HorizontalAlignment = HorizontalAlignment.Center });
+        footer.Children.Add(new TextBlock { Text = $"{AppMeta.Name} v{AppMeta.Version} · sing-box {AppMeta.SingBoxVersion} · Xray {AppMeta.XrayVersion} · OpenVPN {AppMeta.OpenVpnVersion}", FontSize = 10.5, Foreground = MutedBrush, HorizontalAlignment = HorizontalAlignment.Center });
         footer.Children.Add(MakeLinkButton(AppMeta.AuthorCredit, 12, LinkBrush));
         rightCol.Children.Add(footer);
 

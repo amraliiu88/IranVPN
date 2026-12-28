@@ -1,0 +1,333 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json;
+using Microsoft.Win32;
+
+namespace IranVPN;
+
+public sealed record DependencyItem(
+    string Name,
+    string Status,   // "OK", "WARN", "MISSING"
+    string VersionOrDetail,
+    string PathOrHint);
+
+public sealed class DependencyManager
+{
+    public static string? FindXrayBinary()
+    {
+        var exe = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "xray.exe" : "xray";
+        var candidates = new[]
+        {
+            Path.Combine(AppPaths.CoreDir, "xray", exe),
+            Path.Combine(AppPaths.CoreDir, exe),
+            Path.Combine(AppPaths.DataDir, "core", "xray", exe),
+        };
+        foreach (var c in candidates)
+            if (File.Exists(c)) return c;
+        return OpenVpnEngine.FindInPath(exe);
+    }
+
+    public static string? FindBundledOpenVpnMsi()
+    {
+        var p = Path.Combine(AppPaths.CoreDir, "installers", "openvpn-setup.msi");
+        return File.Exists(p) ? p : null;
+    }
+
+    public static string? FindTapCtlBinary()
+    {
+        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows)) return null;
+        var ovpn = OpenVpnEngine.FindBinary();
+        if (!string.IsNullOrEmpty(ovpn))
+        {
+            var beside = Path.Combine(Path.GetDirectoryName(ovpn)!, "tapctl.exe");
+            if (File.Exists(beside)) return beside;
+        }
+        var bundled = Path.Combine(AppPaths.CoreDir, "openvpn", "bin", "tapctl.exe");
+        return File.Exists(bundled) ? bundled : null;
+    }
+
+    public static List<DependencyItem> InspectAll()
+    {
+        var list = new List<DependencyItem>();
+
+        // 1. sing-box
+        var sb = AppPaths.SingBoxBinaryPath;
+        list.Add(File.Exists(sb)
+            ? new("sing-box", "OK", $"v{AppMeta.SingBoxVersion} (bundled)", sb)
+            : new("sing-box", "MISSING", "Bundled sing-box binary not found", sb));
+
+        // 2. Xray-core
+        var xr = FindXrayBinary();
+        list.Add(xr != null
+            ? new("Xray-core", "OK", $"v{AppMeta.XrayVersion}", xr)
+            : new("Xray-core", "WARN", "Optional fallback engine not present", "VLESS/VMess/REALITY run via sing-box 1.14.11"));
+
+        // 3. OpenVPN binary + OpenSSL DLL check on Windows
+        var ovpn = OpenVpnEngine.FindBinary();
+        if (ovpn == null)
+        {
+            var hint = RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
+                ? "Click Repair Dependencies or re-run IranVPN-Windows-Setup.exe"
+                : RuntimeInformation.IsOSPlatform(OSPlatform.OSX)
+                    ? "Run: brew install openvpn"
+                    : "Run: sudo apt install openvpn";
+            list.Add(new("OpenVPN", "MISSING", "openvpn binary not found", hint));
+        }
+        else if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+        {
+            var binDir = Path.GetDirectoryName(ovpn)!;
+            var hasCrypto = Directory.EnumerateFiles(binDir, "libcrypto-*.dll").Any();
+            var hasSsl = Directory.EnumerateFiles(binDir, "libssl-*.dll").Any();
+            var detail = (hasCrypto && hasSsl)
+                ? $"v{AppMeta.OpenVpnVersion} (binary + OpenSSL DLLs OK)"
+                : "openvpn.exe found but libcrypto/libssl DLL missing";
+            list.Add(new("OpenVPN", (hasCrypto && hasSsl) ? "OK" : "WARN", detail, ovpn));
+        }
+        else
+        {
+            list.Add(new("OpenVPN", "OK", "System binary available", ovpn));
+        }
+
+        // 4. OpenVPN virtual driver (Windows TAP-Windows6 / ovpn-dco)
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+        {
+            var (drvOk, drvDetail) = CheckWindowsTapDriver();
+            var msiPath = FindBundledOpenVpnMsi();
+            list.Add(new(
+                "OpenVPN Driver (TAP/DCO)",
+                drvOk ? "OK" : "MISSING",
+                drvDetail,
+                msiPath ?? "Bundled openvpn-setup.msi not found"));
+        }
+
+        // 5. OpenConnect (Cisco AnyConnect)
+        var oc = OpenConnectEngine.FindBinary();
+        if (oc == null)
+        {
+            var hint = RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
+                ? "Optional — not bundled on this architecture"
+                : RuntimeInformation.IsOSPlatform(OSPlatform.OSX)
+                    ? "Run: brew install openconnect"
+                    : "Run: sudo apt install openconnect";
+            list.Add(new("Cisco OpenConnect", "WARN", "openconnect binary not found", hint));
+        }
+        else if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+        {
+            var script = Path.Combine(Path.GetDirectoryName(oc)!, "vpnc-script-win.js");
+            list.Add(File.Exists(script)
+                ? new("Cisco OpenConnect", "OK", "openconnect.exe + vpnc-script-win.js OK", oc)
+                : new("Cisco OpenConnect", "WARN", "vpnc-script-win.js missing beside openconnect.exe", oc));
+        }
+        else
+        {
+            list.Add(new("Cisco OpenConnect", "OK", "CLI available", oc));
+        }
+
+        // 6. Native OS VPN (L2TP/IPsec, SSTP, IKEv2, PPTP)
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+        {
+            var rasOk = CheckWindowsRasService(out var rasDetail);
+            list.Add(new("Windows OS VPN (RAS)", rasOk ? "OK" : "WARN", rasDetail, "L2TP/IPsec, SSTP, IKEv2, PPTP"));
+        }
+        else if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
+        {
+            var nm = OpenVpnEngine.FindInPath("nmcli");
+            list.Add(nm != null
+                ? new("Linux OS VPN (nmcli)", "OK", "NetworkManager available (plugins checked per protocol)", nm)
+                : new("Linux OS VPN (nmcli)", "WARN", "nmcli missing", "sudo apt install network-manager network-manager-l2tp network-manager-sstp network-manager-strongswan"));
+        }
+        else if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
+        {
+            list.Add(new("macOS OS VPN (scutil)", File.Exists("/usr/sbin/scutil") ? "OK" : "WARN", "L2TP/IKEv2 via System Settings (PPTP removed in macOS 10.12+, no built-in SSTP)", "/usr/sbin/scutil"));
+        }
+
+        return list;
+    }
+
+    public static (bool ok, string detail) CheckWindowsTapDriver()
+    {
+        var tapctl = FindTapCtlBinary();
+        if (tapctl != null)
+        {
+            try
+            {
+                var psi = new ProcessStartInfo(tapctl, "list")
+                {
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true
+                };
+                using var p = Process.Start(psi)!;
+                var stdout = p.StandardOutput.ReadToEnd();
+                p.WaitForExit(5000);
+                if (p.ExitCode == 0 && !string.IsNullOrWhiteSpace(stdout))
+                {
+                    var lines = stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                    return (true, $"{lines.Length} virtual adapter(s) ready");
+                }
+            }
+            catch { }
+        }
+
+        try
+        {
+            foreach (var ni in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces())
+            {
+                var desc = ni.Description ?? "";
+                if (desc.Contains("TAP-Windows", StringComparison.OrdinalIgnoreCase) ||
+                    desc.Contains("OpenVPN", StringComparison.OrdinalIgnoreCase) ||
+                    desc.Contains("ovpn-dco", StringComparison.OrdinalIgnoreCase) ||
+                    desc.Contains("Wintun", StringComparison.OrdinalIgnoreCase))
+                {
+                    return (true, $"Adapter detected: {desc}");
+                }
+            }
+        }
+        catch { }
+
+        return (false, "No TAP-Windows6 or ovpn-dco adapter detected (run Repair Dependencies)");
+    }
+
+    private static bool CheckWindowsRasService(out string detail)
+    {
+        try
+        {
+            var psi = new ProcessStartInfo("sc.exe", "query RasMan")
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            };
+            using var p = Process.Start(psi)!;
+            var output = p.StandardOutput.ReadToEnd();
+            p.WaitForExit(4000);
+            if (output.Contains("RUNNING", StringComparison.OrdinalIgnoreCase))
+            {
+                detail = "RasMan service running";
+                return true;
+            }
+            detail = output.Contains("STOPPED", StringComparison.OrdinalIgnoreCase)
+                ? "RasMan stopped (auto-starts when dialing)"
+                : "RasMan service status unknown";
+            return true;
+        }
+        catch (Exception ex)
+        {
+            detail = $"Could not query RasMan: {ex.Message}";
+            return false;
+        }
+    }
+
+    public static void WriteStatusReport()
+    {
+        try
+        {
+            var report = new
+            {
+                version = AppMeta.Version,
+                timestampUtc = DateTime.UtcNow.ToString("O"),
+                os = RuntimeInformation.OSDescription,
+                arch = RuntimeInformation.ProcessArchitecture.ToString(),
+                items = InspectAll()
+            };
+            var path = Path.Combine(AppPaths.DataDir, "dependency-status.json");
+            File.WriteAllText(path, JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }), Encoding.UTF8);
+        }
+        catch { }
+    }
+
+    public static async Task<(bool ok, string message)> RepairDependenciesAsync()
+    {
+        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+        {
+            return RuntimeInformation.IsOSPlatform(OSPlatform.OSX)
+                ? (false, "On macOS, install optional engines via Homebrew:\nbrew install openvpn openconnect")
+                : (false, "On Linux, install optional engines with:\nsudo apt install openvpn openconnect network-manager-l2tp network-manager-sstp network-manager-strongswan");
+        }
+
+        var msi = FindBundledOpenVpnMsi();
+        if (msi == null)
+            return (false, "Bundled official OpenVPN MSI was not found at core\\installers\\openvpn-setup.msi. Re-run IranVPN-Windows-Setup.exe.");
+
+        var logPath = Path.Combine(AppPaths.DataDir, "openvpn-msi-repair.log");
+        var tapctl = FindTapCtlBinary() ?? "";
+        var sysMsiExec = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "System32", "msiexec.exe");
+        if (!File.Exists(sysMsiExec)) sysMsiExec = "msiexec.exe";
+
+        var script = new StringBuilder();
+        script.AppendLine("$ErrorActionPreference = 'Continue'");
+        script.AppendLine($"$msi = {OsVpnEngine.PsQuote(msi)}");
+        script.AppendLine($"$log = {OsVpnEngine.PsQuote(logPath)}");
+        script.AppendLine($"$mxe = {OsVpnEngine.PsQuote(sysMsiExec)}");
+        script.AppendLine("$p = Start-Process -FilePath $mxe -ArgumentList @('/i', ('\"' + $msi + '\"'), '/qn', '/norestart', 'AUTOSTART=no', 'ADDLOCAL=OpenVPN,Drivers,Drivers.TAPWindows6', '/l*v', ('\"' + $log + '\"')) -Wait -PassThru -WindowStyle Hidden");
+        script.AppendLine("$rc = $p.ExitCode");
+        script.AppendLine("if ($rc -ne 0 -and $rc -ne 3010) {");
+        script.AppendLine("  $p2 = Start-Process -FilePath $mxe -ArgumentList @('/i', ('\"' + $msi + '\"'), '/qn', '/norestart', 'AUTOSTART=no', '/l*v', ('\"' + $log + '\"')) -Wait -PassThru -WindowStyle Hidden");
+        script.AppendLine("  $rc = $p2.ExitCode");
+        script.AppendLine("}");
+        if (!string.IsNullOrEmpty(tapctl))
+        {
+            script.AppendLine($"$tc = {OsVpnEngine.PsQuote(tapctl)}");
+            script.AppendLine("if (Test-Path $tc) {");
+            script.AppendLine("  $list = & $tc list 2>&1 | Out-String");
+            script.AppendLine("  if ([string]::IsNullOrWhiteSpace($list)) { & $tc create --hwid tap0901 --name 'IranVPN TAP' | Out-Null }");
+            script.AppendLine("}");
+        }
+        script.AppendLine("exit $rc");
+
+        var encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(script.ToString()));
+        try
+        {
+            var psi = new ProcessStartInfo("powershell.exe", $"-NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand {encoded}")
+            {
+                UseShellExecute = !Environment.IsPrivilegedProcess,
+                CreateNoWindow = Environment.IsPrivilegedProcess,
+                WindowStyle = ProcessWindowStyle.Hidden
+            };
+            if (!Environment.IsPrivilegedProcess) psi.Verb = "runas";
+            using var proc = Process.Start(psi) ?? throw new InvalidOperationException("Failed to start elevated repair process.");
+            await proc.WaitForExitAsync();
+            WriteStatusReport();
+            if (proc.ExitCode is 0 or 3010)
+            {
+                var (drvOk, drvDetail) = CheckWindowsTapDriver();
+                return (true, proc.ExitCode == 3010
+                    ? $"OpenVPN repair succeeded (reboot recommended). Driver: {drvDetail}"
+                    : $"OpenVPN repair succeeded. Driver: {drvDetail}");
+            }
+
+            var tail = "";
+            try
+            {
+                if (File.Exists(logPath))
+                    tail = " | Log: " + string.Join(" ", File.ReadAllLines(logPath).Where(l => l.Contains("Error", StringComparison.OrdinalIgnoreCase)).TakeLast(3));
+            }
+            catch { }
+            return (false, $"OpenVPN MSI repair exited with code {proc.ExitCode}{tail}");
+        }
+        catch (Exception ex)
+        {
+            return (false, $"Repair failed or UAC prompt was canceled: {ex.Message}");
+        }
+    }
+
+    public static string? ReadWindowsRegistryValue(string subKey, string valueName)
+    {
+        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows)) return null;
+        foreach (var view in new[] { RegistryView.Registry64, RegistryView.Registry32 })
+        {
+            try
+            {
+                using var baseKey = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, view);
+                using var key = baseKey.OpenSubKey(subKey);
+                var val = key?.GetValue(valueName)?.ToString();
+                if (!string.IsNullOrWhiteSpace(val)) return val.Trim('"');
+            }
+            catch { }
+        }
+        return null;
+    }
+}
