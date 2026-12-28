@@ -11,20 +11,20 @@
 
 <br/>
 
-<!-- Direct-Download Buttons (downloads immediately on click with zero 404 / zero extra page!) -->
-<a href="https://drive.usercontent.google.com/download?id=1O4_AT0Sq3njykFnxRlD_fNR2E5IW3SYK&export=download&confirm=t">
+<!-- Direct-Download Buttons (downloads straight from GitHub Releases CDN with zero redirect or extra page!) -->
+<a href="https://github.com/amraliiu88/IranVPN/releases/latest/download/IranVPN-Android.apk">
   <img src="https://img.shields.io/badge/Android-Download_APK-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="Download Android APK" height="44" />
 </a>
 &nbsp;
-<a href="https://drive.usercontent.google.com/download?id=1Kfguwx7ft5tgGn7k737-GDqcIX0krFKH&export=download&confirm=t">
+<a href="https://github.com/amraliiu88/IranVPN/releases/latest/download/IranVPN-Windows-Setup.exe">
   <img src="https://img.shields.io/badge/Windows-Download_Setup-0078D4?style=for-the-badge&logo=windows11&logoColor=white" alt="Download Windows Installer" height="44" />
 </a>
 &nbsp;
-<a href="https://drive.usercontent.google.com/download?id=10nVQH265IUo3rH8H4QvSsfcMN-likX17&export=download&confirm=t">
+<a href="https://github.com/amraliiu88/IranVPN/releases/latest/download/IranVPN-Linux.deb">
   <img src="https://img.shields.io/badge/Linux-Download_DEB-FCC624?style=for-the-badge&logo=linux&logoColor=black" alt="Download Linux DEB" height="44" />
 </a>
 &nbsp;
-<a href="https://drive.usercontent.google.com/download?id=1__XNUIOdbGVXAnUGHyXEOadi5NiSLF5J&export=download&confirm=t">
+<a href="https://github.com/amraliiu88/IranVPN/releases/latest/download/IranVPN-macOS.zip">
   <img src="https://img.shields.io/badge/macOS-Download_App-000000?style=for-the-badge&logo=apple&logoColor=white" alt="Download macOS App" height="44" />
 </a>
 
@@ -62,7 +62,7 @@
 - **macOS:** Unzip `IranVPN-macOS.zip`, move **`Iran VPN.app`** to `/Applications`, then run once: `xattr -dr com.apple.quarantine "/Applications/Iran VPN.app"` (since it is not Apple-notarized), and open it from Applications/Dock.
 
 ### Build from Source
-- **Android** (JDK 21, Gradle 8.8+, Android SDK 35): download [`android-native-libs-v1.0.0.tar.gz`](https://drive.usercontent.google.com/download?id=1W8A3paSxUyThD4zmJIQFta-SiX_LjAEO&export=download&confirm=t) and extract it into the repo root, then run `gradle :core-model:test :core-engine:testDebugUnitTest :app:assembleRelease`. Checksums: [`SHA256SUMS.txt`](https://drive.usercontent.google.com/download?id=17TAYVVM-4bWwSqI9MTyqsoxHlotlu2KL&export=download&confirm=t).
+- **Android** (JDK 21, Gradle 8.8+, Android SDK 35): download [`android-native-libs-v1.0.0.tar.gz`](https://github.com/amraliiu88/IranVPN/releases/latest/download/android-native-libs-v1.0.0.tar.gz) and extract it into the repo root, then run `gradle :core-model:test :core-engine:testDebugUnitTest :app:assembleRelease`. Checksums: [`SHA256SUMS.txt`](https://github.com/amraliiu88/IranVPN/releases/latest/download/SHA256SUMS.txt).
 - **Desktop Native Installers** (.NET 10 SDK, Go 1.22+, NSIS `makensis`, `dpkg-deb`, Python 3, `sing-box 1.14.11` binaries in `.cache-engines/desktop/bins/`): `python3 scripts/package_desktop_native.py all`
 
 ---
