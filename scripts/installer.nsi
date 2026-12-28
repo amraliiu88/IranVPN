@@ -10,7 +10,7 @@ Unicode True
 !define APP_NAME "Iran VPN"
 !define APP_DIR "IranVPN"
 !define APP_EXE "IranVPN.exe"
-!define APP_VER "1.0.0"
+!define APP_VER "1.0.1"
 !define APP_PUBLISHER "Amirali Jebelli"
 !define APP_URL "https://github.com/amraliiu88/IranVPN"
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\IranVPN"

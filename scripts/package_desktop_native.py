@@ -122,7 +122,7 @@ def build_linux_deb():
     installed_kb = sum(f.stat().st_size for f in opt.rglob("*") if f.is_file()) // 1024
     (debian / "control").write_text(
         "Package: iranvpn\n"
-        "Version: 1.0.0\n"
+        "Version: 1.0.1\n"
         "Section: net\n"
         "Priority: optional\n"
         "Architecture: amd64\n"
@@ -216,8 +216,8 @@ def build_macos_zip():
         '  <key>CFBundleName</key><string>Iran VPN</string>\n'
         '  <key>CFBundleDisplayName</key><string>Iran VPN</string>\n'
         '  <key>CFBundleIdentifier</key><string>org.omnitunnel.iranvpn</string>\n'
-        '  <key>CFBundleVersion</key><string>1.0.0</string>\n'
-        '  <key>CFBundleShortVersionString</key><string>1.0.0</string>\n'
+        '  <key>CFBundleVersion</key><string>1.0.1</string>\n'
+        '  <key>CFBundleShortVersionString</key><string>1.0.1</string>\n'
         '  <key>CFBundlePackageType</key><string>APPL</string>\n'
         '  <key>CFBundleExecutable</key><string>IranVPN</string>\n'
         '  <key>CFBundleIconFile</key><string>IranVPN.icns</string>\n'

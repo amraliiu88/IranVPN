@@ -130,6 +130,14 @@ public sealed class MainWindow : Window
             ShowMemorialSplash();
         }
 
+        if (!string.IsNullOrEmpty(Program.EditProtoOverride))
+        {
+            var pr = Program.EditProtoOverride.ToUpperInvariant();
+            var fam = ProtocolCatalog.ForProtocol(pr);
+            var draft = ProtocolSpecs.CreateManualDraft(pr, "");
+            OpenEditProfileModal(draft, isNew: true, startAdvanced: false, familyProtocols: fam.Protocols);
+        }
+
         _uiTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _uiTimer.Tick += (_, _) => RefreshLiveUi();
         _uiTimer.Start();
@@ -1190,8 +1198,8 @@ public sealed class MainWindow : Window
                     sp.Children.Add(MakeFullRowButton(S.AddManual, () =>
                     {
                         var proto = fam.Protocols[0];
-                        var p = new VpnProfile { Protocol = proto, Name = $"{fam.NameEn} New", Port = proto == Protos.WIREGUARD ? 51820 : (proto == Protos.SSH ? 22 : (proto == Protos.SOCKS5 ? 1080 : 443)) };
-                        OpenEditProfileModal(p, isNew: true, startAdvanced: true);
+                        var p = ProtocolSpecs.CreateManualDraft(proto, $"{fam.NameEn} New");
+                        OpenEditProfileModal(p, isNew: true, startAdvanced: false, familyProtocols: fam.Protocols);
                     }));
                     break;
             }
@@ -1208,7 +1216,7 @@ public sealed class MainWindow : Window
             Children =
             {
                 box,
-                MakeAccentButton(S.Save, () => { HandleBatchImport(box.Text ?? ""); CloseModal(); })
+                MakeAccentButton(S.Save, () => { CloseModal(); HandleBatchImport(box.Text ?? ""); })
             }
         };
         ShowModal(title, sp);
@@ -1231,10 +1239,10 @@ public sealed class MainWindow : Window
                     {
                         var meta = await ConfigParser.FetchSubscriptionAsync(url);
                         var sub = new SubscriptionItem { Name = string.IsNullOrWhiteSpace(nameBox.Text) ? "Subscription" : nameBox.Text.Trim(), Url = url, LastUpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() };
+                        CloseModal();
                         var added = HandleBatchImport(meta.Body, sub.Id, meta);
                         sub.LastCount = added;
                         _vault.Update(v => v.Subscriptions.Add(sub));
-                        CloseModal();
                     }
                     catch (Exception ex) { ShowToast($"Subscription error: {ex.Message}", true); }
                 })
@@ -1247,6 +1255,7 @@ public sealed class MainWindow : Window
     {
         var report = ConfigParser.ParseBatch(raw, _vault.Data.Profiles);
         var added = 0;
+        var incompleteQueue = new Queue<ImportItem>();
         _vault.Update(v =>
         {
             foreach (var it in report.Items)
@@ -1265,17 +1274,54 @@ public sealed class MainWindow : Window
                         v.Preferences.SelectedProfileId = it.Profile.Id;
                     added++;
                 }
+                else if (it.Status == "INCOMPLETE" && it.Profile != null)
+                {
+                    if (!string.IsNullOrEmpty(subId)) it.Profile.SubscriptionId = subId;
+                    if (meta != null)
+                    {
+                        it.Profile.Quota.ServerQuotaTotalBytes = meta.ServerTotal;
+                        it.Profile.Quota.ServerQuotaUsedBytes = meta.ServerUsed;
+                        it.Profile.Quota.ServerQuotaExpireAt = meta.ServerExpire;
+                    }
+                    incompleteQueue.Enqueue(it);
+                }
             }
         });
         PopulateConfigsList();
         RefreshLiveUi();
+        if (incompleteQueue.Count > 0)
+        {
+            PromptNextIncomplete(incompleteQueue, added, report);
+            return added;
+        }
         ShowToast($"Imported: {added} · Dup: {report.Duplicates} · Incomplete: {report.Incomplete} · Invalid: {report.Invalid + report.Incompatible}", added == 0 && (report.Invalid + report.Incompatible > 0));
         return added;
+    }
+
+    private void PromptNextIncomplete(Queue<ImportItem> queue, int alreadyImported, BatchImportReport report)
+    {
+        if (queue.Count == 0)
+        {
+            ShowToast($"Imported: {alreadyImported} · Dup: {report.Duplicates} · Invalid: {report.Invalid + report.Incompatible}");
+            return;
+        }
+        var next = queue.Dequeue();
+        var missingNames = next.MissingFields?.Select(k => ProtocolSpecs.FieldLabel(k, S.IsRtl)).ToArray() ?? [];
+        var reasonText = S.IsRtl
+            ? $"اطلاعات ضروری این کانفیگ ناقص است ({string.Join("، ", missingNames)}). لطفاً همین‌جا وارد کنید."
+            : $"{(string.IsNullOrWhiteSpace(next.Reason) ? "Missing required field(s)" : next.Reason)}: {string.Join(", ", missingNames)}";
+        OpenEditProfileModal(
+            next.Profile!,
+            isNew: true,
+            startAdvanced: false,
+            missingBanner: reasonText,
+            onCompleted: () => PromptNextIncomplete(queue, alreadyImported + 1, report));
     }
 
     private void OpenProfileActionsModal(VpnProfile p)
     {
         var isActive = _engine.GetSnapshot().ActiveProfileId == p.Id && _engine.GetSnapshot().Phase == "CONNECTED";
+        var fam = ProtocolCatalog.ForProtocol(p.Protocol);
         var sp = new StackPanel { Spacing = 6 };
         sp.Children.Add(MakeFullRowButton(isActive ? S.Disconnect : S.Connect, async () =>
         {
@@ -1287,7 +1333,7 @@ public sealed class MainWindow : Window
                 await ConnectProfileAsync(p.Id);
             }
         }, highlight: true));
-        sp.Children.Add(MakeFullRowButton(S.EditSimple, () => OpenEditProfileModal(p.Clone(), isNew: false, startAdvanced: false)));
+        sp.Children.Add(MakeFullRowButton(S.EditSimple, () => OpenEditProfileModal(p.Clone(), isNew: false, startAdvanced: false, familyProtocols: fam.Protocols)));
         sp.Children.Add(MakeFullRowButton(S.Ping, async () =>
         {
             CloseModal();
@@ -1336,12 +1382,40 @@ public sealed class MainWindow : Window
         ShowModal(p.Name, sp);
     }
 
-    private void OpenEditProfileModal(VpnProfile draft, bool isNew, bool startAdvanced)
+    private void OpenEditProfileModal(
+        VpnProfile draft,
+        bool isNew,
+        bool startAdvanced,
+        string[]? familyProtocols = null,
+        string? missingBanner = null,
+        Action? onCompleted = null)
     {
         var original = draft.Clone();
         var advanced = startAdvanced;
+        var isRtl = S.IsRtl;
 
         var container = new StackPanel { Spacing = 8 };
+
+        if (!string.IsNullOrWhiteSpace(missingBanner))
+        {
+            container.Children.Add(new Border
+            {
+                Background = BrushOf("#382B0E"),
+                BorderBrush = AmberBrush,
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(12),
+                Padding = new Thickness(11, 8),
+                Child = new TextBlock { Text = missingBanner, FontSize = 11.5, Foreground = BrushOf("#FFE29A"), TextWrapping = TextWrapping.Wrap }
+            });
+        }
+
+        // Variant selector if protocol family has multiple types (e.g., L2TP/IPsec vs L2TP, VLESS vs VMess, SOCKS5 vs HTTP Proxy)
+        var variantPanel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        if (familyProtocols != null && familyProtocols.Length > 1)
+        {
+            container.Children.Add(variantPanel);
+        }
+
         var advSwitch = new ToggleSwitch { IsChecked = advanced, OnContent = "ON", OffContent = "OFF" };
         var advRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
         advRow.Children.Add(new TextBlock { Text = S.AdvancedMode, FontSize = 13, FontWeight = FontWeight.SemiBold, Foreground = FgBrush, VerticalAlignment = VerticalAlignment.Center });
@@ -1352,56 +1426,171 @@ public sealed class MainWindow : Window
         var fieldsPanel = new StackPanel { Spacing = 7 };
         container.Children.Add(fieldsPanel);
 
+        void RebuildVariants()
+        {
+            if (familyProtocols == null || familyProtocols.Length <= 1) return;
+            variantPanel.Children.Clear();
+            foreach (var vp in familyProtocols)
+            {
+                var captured = vp;
+                var label = vp switch
+                {
+                    Protos.L2TP_IPSEC => "L2TP / IPsec",
+                    Protos.L2TP => "L2TP (Plain)",
+                    Protos.HTTP_PROXY => "HTTP Proxy",
+                    _ => vp
+                };
+                variantPanel.Children.Add(MakeChoiceChip(label, draft.Protocol == vp, () =>
+                {
+                    if (draft.Protocol == captured) return;
+                    var oldDefault = ProtocolSpecs.DefaultPort(draft.Protocol);
+                    draft.Protocol = captured;
+                    if (draft.Port == oldDefault || draft.Port <= 0) draft.Port = ProtocolSpecs.DefaultPort(captured);
+                    draft.Transport = ProtocolSpecs.DefaultTransport(captured);
+                    draft.Tls = ProtocolSpecs.DefaultTls(captured);
+                    if (string.IsNullOrEmpty(draft.Method)) draft.Method = ProtocolSpecs.DefaultMethod(captured);
+                    RebuildVariants();
+                    RebuildFields();
+                }));
+            }
+        }
+
         void RebuildFields()
         {
             fieldsPanel.Children.Clear();
-            fieldsPanel.Children.Add(LabeledInput("Display Name", draft.Name, v => draft.Name = v));
-            if (draft.Protocol is Protos.SSH or Protos.SOCKS5 or Protos.HTTP_PROXY or Protos.L2TP or Protos.L2TP_IPSEC or Protos.PPTP or Protos.SSTP)
-            {
-                fieldsPanel.Children.Add(LabeledInput("Username", draft.Username, v => draft.Username = v));
-                fieldsPanel.Children.Add(LabeledInput("Password", draft.Password, v => draft.Password = v, isPass: true));
-            }
-            if (!advanced) return;
+            var pr = draft.Protocol;
 
-            fieldsPanel.Children.Add(LabeledInput("Server Host / IP", draft.Server, v => draft.Server = v));
-            fieldsPanel.Children.Add(LabeledInput("Port", draft.Port.ToString(), v => { if (int.TryParse(v, out var pt)) draft.Port = pt; }));
+            // --- SIMPLE MODE: Only Display Name + truly required / credential fields! ---
+            fieldsPanel.Children.Add(LabeledInput(isRtl ? "نام نمایشی (اختیاری)" : "Display Name (optional)", draft.Name, v => draft.Name = v));
+            fieldsPanel.Children.Add(LabeledInput((isRtl ? "آدرس سرور (Server Host / IP)" : "Server Host / IP") + " *", draft.Server, v => draft.Server = v));
 
-            if (draft.Protocol is Protos.VLESS or Protos.VMESS or Protos.TUIC)
-                fieldsPanel.Children.Add(LabeledInput("UUID", draft.Uuid, v => draft.Uuid = v));
-            if (draft.Protocol is Protos.TROJAN or Protos.SHADOWSOCKS or Protos.HYSTERIA2 or Protos.TUIC)
-                fieldsPanel.Children.Add(LabeledInput("Password", draft.Password, v => draft.Password = v, isPass: true));
-            if (draft.Protocol is Protos.SHADOWSOCKS or Protos.VMESS)
-                fieldsPanel.Children.Add(LabeledInput("Method / Cipher", draft.Method, v => draft.Method = v));
-            if (draft.Protocol == Protos.MTPROTO)
-                fieldsPanel.Children.Add(LabeledInput("Secret", draft.Secret, v => draft.Secret = v));
-            if (draft.Protocol is Protos.WIREGUARD or Protos.SSH)
-                fieldsPanel.Children.Add(LabeledInput("Private Key", draft.PrivateKey, v => draft.PrivateKey = v));
-            if (draft.Protocol is Protos.WIREGUARD or Protos.VLESS)
-                fieldsPanel.Children.Add(LabeledInput("Public Key / REALITY pbk", draft.PublicKey, v => draft.PublicKey = v));
-            if (draft.Protocol == Protos.WIREGUARD)
+            // Protocols using Username & Password (OpenVPN, SSTP, L2TP, L2TP/IPsec, IKEv2, Cisco OpenConnect, PPTP, SSH, SOCKS5, HTTP Proxy)
+            if (ProtocolSpecs.UsesUsernamePassword(pr))
             {
-                fieldsPanel.Children.Add(LabeledInput("Preshared Key", draft.PresharedKey, v => draft.PresharedKey = v));
-                fieldsPanel.Children.Add(LabeledInput("Address (CIDR)", draft.Address, v => draft.Address = v));
+                var reqUp = ProtocolSpecs.RequiresUsernamePassword(pr, draft);
+                var star = reqUp ? " *" : (isRtl ? " (اختیاری)" : " (optional)");
+                var userLabel = (isRtl ? "نام کاربری (Username)" : "Username") + (pr == Protos.SSH ? " *" : star);
+                var passLabel = (isRtl ? "رمز عبور (Password)" : "Password") + (pr == Protos.SSH ? (isRtl ? " (یا کلید در پیشرفته)" : " (or Key in Advanced)") : star);
+                fieldsPanel.Children.Add(LabeledInput(userLabel, draft.Username, v => draft.Username = v));
+                fieldsPanel.Children.Add(LabeledInput(passLabel, draft.Password, v => draft.Password = v, isPass: true));
             }
-            if (draft.Protocol is Protos.VLESS or Protos.VMESS or Protos.TROJAN)
+
+            // Protocol-specific REQUIRED credentials (always visible in Simple Mode!)
+            if (pr == Protos.L2TP_IPSEC)
+                fieldsPanel.Children.Add(LabeledInput((isRtl ? "کلید اشتراکی (IPsec PSK)" : "Pre-shared Key (IPsec PSK)") + " *", draft.PresharedKey, v => draft.PresharedKey = v, isPass: true));
+
+            if (pr == Protos.OPENCONNECT)
+                fieldsPanel.Children.Add(LabeledInput(isRtl ? "گروه احراز هویت (Auth Group - اختیاری)" : "Auth Group (optional)", draft.AuthGroup, v => draft.AuthGroup = v));
+
+            if (pr is Protos.VLESS or Protos.VMESS or Protos.TUIC)
+                fieldsPanel.Children.Add(LabeledInput("UUID *", draft.Uuid, v => draft.Uuid = v));
+
+            if (pr is Protos.TROJAN or Protos.SHADOWSOCKS or Protos.SSR or Protos.HYSTERIA2 or Protos.TUIC)
+                fieldsPanel.Children.Add(LabeledInput((isRtl ? "رمز عبور / توکن (Password)" : "Password") + " *", draft.Password, v => draft.Password = v, isPass: true));
+
+            if (pr is Protos.SHADOWSOCKS or Protos.SSR)
+                fieldsPanel.Children.Add(LabeledInput((isRtl ? "روش رمزنگاری (Cipher / Method)" : "Cipher / Method") + " *", string.IsNullOrEmpty(draft.Method) ? "aes-256-gcm" : draft.Method, v => draft.Method = v));
+
+            if (pr == Protos.WIREGUARD)
             {
-                fieldsPanel.Children.Add(LabeledInput("Transport (tcp/ws/grpc/httpupgrade)", draft.Transport, v => draft.Transport = v));
+                fieldsPanel.Children.Add(LabeledInput((isRtl ? "کلید خصوصی (Private Key)" : "Private Key") + " *", draft.PrivateKey, v => draft.PrivateKey = v, isPass: true));
+                fieldsPanel.Children.Add(LabeledInput((isRtl ? "کلید عمومی سرور (Peer Public Key)" : "Peer Public Key") + " *", draft.PublicKey, v => draft.PublicKey = v));
+            }
+
+            if (pr == Protos.MTPROTO)
+                fieldsPanel.Children.Add(LabeledInput((isRtl ? "کلید سکرت تلگرام (Secret)" : "Secret") + " *", draft.Secret, v => draft.Secret = v));
+
+            // Smart defaults summary when in Simple Mode (Port, Transport, MTU stay tucked inside Advanced Mode!)
+            if (!advanced)
+            {
+                fieldsPanel.Children.Add(new Border
+                {
+                    Background = CardAltBrush,
+                    BorderBrush = BorderBrushCard,
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(10),
+                    Padding = new Thickness(10, 7),
+                    Child = new TextBlock
+                    {
+                        Text = ProtocolSpecs.DefaultsSummary(draft, isRtl),
+                        FontSize = 11,
+                        Foreground = MutedBrush,
+                        TextWrapping = TextWrapping.Wrap
+                    }
+                });
+                return;
+            }
+
+            // --- ADVANCED MODE: Optional tuning fields (Port, MTU, DNS, TLS, Transport, Keys, RawConfig, Quota) ---
+            fieldsPanel.Children.Add(LabeledInput(isRtl ? "پورت (Port)" : "Port", (draft.Port > 0 ? draft.Port : ProtocolSpecs.DefaultPort(pr)).ToString(), v => { if (int.TryParse(v, out var pt)) draft.Port = pt; }));
+
+            if (pr is Protos.OPENVPN or Protos.VLESS or Protos.VMESS or Protos.TROJAN)
+                fieldsPanel.Children.Add(LabeledInput(isRtl ? "پروتکل انتقال (Transport)" : "Transport (tcp/udp/ws/grpc/httpupgrade)", draft.Transport, v => draft.Transport = v));
+
+            if (pr == Protos.VMESS)
+                fieldsPanel.Children.Add(LabeledInput("Security / Cipher (auto)", draft.Method, v => draft.Method = v));
+
+            if (pr == Protos.SSH)
+                fieldsPanel.Children.Add(LabeledInput(isRtl ? "کلید خصوصی SSH (جایگزین رمز)" : "SSH Private Key (PEM - optional)", draft.PrivateKey, v => draft.PrivateKey = v, isMultiline: true));
+
+            if (pr == Protos.IKEV2)
+                fieldsPanel.Children.Add(LabeledInput(isRtl ? "کلید اشتراکی PSK (اختیاری)" : "IPsec Pre-shared Key (optional)", draft.PresharedKey, v => draft.PresharedKey = v, isPass: true));
+
+            if (pr == Protos.WIREGUARD)
+            {
+                fieldsPanel.Children.Add(LabeledInput("Preshared Key (optional)", draft.PresharedKey, v => draft.PresharedKey = v, isPass: true));
+                fieldsPanel.Children.Add(LabeledInput("Tunnel Address (CIDR)", string.IsNullOrEmpty(draft.Address) ? "10.0.0.2/32" : draft.Address, v => draft.Address = v));
+            }
+
+            if (pr is Protos.VLESS or Protos.VMESS or Protos.TROJAN)
+            {
+                fieldsPanel.Children.Add(MakeToggleSetting("TLS", draft.Tls, v => draft.Tls = v));
                 fieldsPanel.Children.Add(LabeledInput("SNI", draft.Sni, v => draft.Sni = v));
                 fieldsPanel.Children.Add(LabeledInput("Host", draft.Host, v => draft.Host = v));
                 fieldsPanel.Children.Add(LabeledInput("Path / ServiceName", draft.Path, v => draft.Path = v));
-                fieldsPanel.Children.Add(LabeledInput("Flow (xtls-rprx-vision)", draft.Flow, v => draft.Flow = v));
                 fieldsPanel.Children.Add(LabeledInput("Fingerprint (chrome/firefox)", draft.Fingerprint, v => draft.Fingerprint = v));
                 fieldsPanel.Children.Add(LabeledInput("ALPN", draft.Alpn, v => draft.Alpn = v));
-                fieldsPanel.Children.Add(LabeledInput("Short ID (REALITY)", draft.ShortId, v => draft.ShortId = v));
+                if (pr == Protos.VLESS)
+                {
+                    fieldsPanel.Children.Add(LabeledInput("Flow (xtls-rprx-vision)", draft.Flow, v => draft.Flow = v));
+                    fieldsPanel.Children.Add(LabeledInput("REALITY Public Key (pbk)", draft.PublicKey, v => draft.PublicKey = v));
+                    fieldsPanel.Children.Add(LabeledInput("REALITY Short ID (sid)", draft.ShortId, v => draft.ShortId = v));
+                }
             }
-            if (draft.Protocol == Protos.HYSTERIA2)
+
+            if (pr == Protos.HYSTERIA2)
             {
                 fieldsPanel.Children.Add(LabeledInput("SNI", draft.Sni, v => draft.Sni = v));
                 fieldsPanel.Children.Add(LabeledInput("Obfs (salamander)", draft.Obfs, v => draft.Obfs = v));
-                fieldsPanel.Children.Add(LabeledInput("Obfs Password", draft.ObfsPassword, v => draft.ObfsPassword = v));
+                fieldsPanel.Children.Add(LabeledInput("Obfs Password", draft.ObfsPassword, v => draft.ObfsPassword = v, isPass: true));
             }
-            fieldsPanel.Children.Add(LabeledInput("DNS (optional)", draft.Dns, v => draft.Dns = v));
-            fieldsPanel.Children.Add(LabeledInput("MTU", draft.Mtu.ToString(), v => { if (int.TryParse(v, out var m)) draft.Mtu = m; }));
+
+            if (pr == Protos.TUIC)
+            {
+                fieldsPanel.Children.Add(LabeledInput("SNI", draft.Sni, v => draft.Sni = v));
+                fieldsPanel.Children.Add(LabeledInput("ALPN (h3)", draft.Alpn, v => draft.Alpn = v));
+                fieldsPanel.Children.Add(LabeledInput("Congestion Control (bbr)", draft.CongestionCtrl, v => draft.CongestionCtrl = v));
+                fieldsPanel.Children.Add(LabeledInput("UDP Relay Mode (native)", draft.UdpRelayMode, v => draft.UdpRelayMode = v));
+            }
+
+            if (pr is Protos.SSTP or Protos.OPENCONNECT or Protos.IKEV2 or Protos.HTTP_PROXY)
+            {
+                if (pr == Protos.HTTP_PROXY)
+                    fieldsPanel.Children.Add(MakeToggleSetting("TLS (HTTPS Proxy)", draft.Tls, v => draft.Tls = v));
+                fieldsPanel.Children.Add(LabeledInput(pr == Protos.IKEV2 ? "Remote ID / SNI" : "SNI", draft.Sni, v => draft.Sni = v));
+            }
+
+            if (pr is Protos.VLESS or Protos.VMESS or Protos.TROJAN or Protos.HYSTERIA2 or Protos.TUIC or Protos.OPENVPN or Protos.SSTP or Protos.OPENCONNECT or Protos.HTTP_PROXY)
+                fieldsPanel.Children.Add(MakeToggleSetting(isRtl ? "رد بررسی گواهی TLS (ناامن)" : "Allow Insecure TLS (not recommended)", draft.AllowInsecure, v => draft.AllowInsecure = v));
+
+            if (pr is Protos.OPENVPN or Protos.WIREGUARD or Protos.IKEV2 or Protos.OPENCONNECT)
+                fieldsPanel.Children.Add(LabeledInput(isRtl ? "متن خام کانفیگ / گواهی (.ovpn / .conf / PEM)" : "Raw Config / Certificate (.ovpn / .conf / PEM)", draft.RawConfig, v => draft.RawConfig = v, isMultiline: true));
+
+            if (pr != Protos.MTPROTO)
+            {
+                fieldsPanel.Children.Add(LabeledInput("DNS (optional)", draft.Dns, v => draft.Dns = v));
+                fieldsPanel.Children.Add(LabeledInput("MTU", (draft.Mtu is >= 1280 and <= 9000 ? draft.Mtu : 1420).ToString(), v => { if (int.TryParse(v, out var m)) draft.Mtu = m; }));
+            }
 
             // Data Usage Limit (independent per-profile quota!)
             var qPanel = new StackPanel { Spacing = 6 };
@@ -1422,12 +1611,29 @@ public sealed class MainWindow : Window
         }
 
         advSwitch.IsCheckedChanged += (_, _) => { advanced = advSwitch.IsChecked == true; RebuildFields(); };
+        RebuildVariants();
         RebuildFields();
 
         var btnRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 8, 0, 0) };
         btnRow.Children.Add(MakeAccentButton(S.Save, () =>
         {
-            if (string.IsNullOrWhiteSpace(draft.Server)) { ShowToast("Server host is required.", true); return; }
+            if (draft.Port <= 0 || draft.Port > 65535) draft.Port = ProtocolSpecs.DefaultPort(draft.Protocol);
+            if (string.IsNullOrWhiteSpace(draft.Transport)) draft.Transport = ProtocolSpecs.DefaultTransport(draft.Protocol);
+            if (draft.Protocol is Protos.SHADOWSOCKS or Protos.SSR && string.IsNullOrWhiteSpace(draft.Method)) draft.Method = "aes-256-gcm";
+            if (draft.Protocol == Protos.VMESS && string.IsNullOrWhiteSpace(draft.Method)) draft.Method = "auto";
+            if (draft.Mtu < 1280 || draft.Mtu > 9000) draft.Mtu = 1420;
+
+            var missing = ProtocolSpecs.GetMissingRequiredFields(draft);
+            if (missing.Count > 0)
+            {
+                var labels = string.Join(isRtl ? "، " : ", ", missing.Select(k => ProtocolSpecs.FieldLabel(k, isRtl)));
+                ShowToast(isRtl ? $"فیلدهای ضروری را وارد کنید: {labels}" : $"Required field(s) missing: {labels}", true);
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(draft.Name))
+                draft.Name = $"{draft.Protocol} {draft.Server.Trim()}";
+            draft.Server = draft.Server.Trim();
             draft.UpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             _vault.Update(v =>
             {
@@ -1442,12 +1648,16 @@ public sealed class MainWindow : Window
             RefreshLiveUi();
             CloseModal();
             ShowToast($"Saved {draft.Name}");
+            onCompleted?.Invoke();
         }));
-        btnRow.Children.Add(MakeSecondaryButton(S.Revert, () => { OpenEditProfileModal(original.Clone(), isNew, advanced); }));
-        btnRow.Children.Add(MakeSecondaryButton(S.Cancel, CloseModal));
+        btnRow.Children.Add(MakeSecondaryButton(S.Revert, () => OpenEditProfileModal(original.Clone(), isNew, advanced, familyProtocols, missingBanner, onCompleted)));
+        btnRow.Children.Add(MakeSecondaryButton(S.Cancel, () => { CloseModal(); onCompleted?.Invoke(); }));
         container.Children.Add(btnRow);
 
-        ShowModal(S.EditSimple, container);
+        var modalTitle = isNew
+            ? (isRtl ? $"افزودن {draft.Protocol}" : $"Add {draft.Protocol}")
+            : $"{S.EditSimple} · {draft.Protocol}";
+        ShowModal(modalTitle, container);
     }
 
     // ------------------------------------------------------------------
@@ -1768,24 +1978,59 @@ public sealed class MainWindow : Window
         return MakeSettingRow(label, ts);
     }
 
-    private Control LabeledInput(string label, string value, Action<string> onChange, bool isPass = false)
+    private Control LabeledInput(string label, string value, Action<string> onChange, bool isPass = false, bool isMultiline = false)
     {
         var tb = new TextBox
         {
             Text = value ?? "",
             PasswordChar = isPass ? '•' : '\0',
+            AcceptsReturn = isMultiline,
+            TextWrapping = isMultiline ? TextWrapping.Wrap : TextWrapping.NoWrap,
+            Height = isMultiline ? 88 : double.NaN,
+            FontFamily = isMultiline ? new FontFamily("monospace") : FontFamily.Default,
+            FontSize = isMultiline ? 11 : 13,
             CornerRadius = new CornerRadius(10),
             Background = CardAltBrush,
             BorderBrush = BorderBrushCard
         };
         tb.TextChanged += (_, _) => onChange(tb.Text ?? "");
+
+        Control inputCtrl = tb;
+        if (isPass)
+        {
+            var g = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+            g.Children.Add(tb);
+            var eyeBtn = new Button
+            {
+                Content = "Show",
+                FontSize = 11,
+                Background = CardAltBrush,
+                BorderBrush = BorderBrushCard,
+                BorderThickness = new Thickness(1),
+                Foreground = MutedBrush,
+                CornerRadius = new CornerRadius(10),
+                Padding = new Thickness(9, 6),
+                Margin = new Thickness(6, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Stretch
+            };
+            eyeBtn.Click += (_, _) =>
+            {
+                var hidden = tb.PasswordChar == '•';
+                tb.PasswordChar = hidden ? '\0' : '•';
+                eyeBtn.Content = hidden ? "Hide" : "Show";
+            };
+            Grid.SetColumn(eyeBtn, 1);
+            g.Children.Add(eyeBtn);
+            inputCtrl = g;
+        }
+
         return new StackPanel
         {
             Spacing = 3,
             Children =
             {
                 new TextBlock { Text = label, FontSize = 11.5, Foreground = MutedBrush },
-                tb
+                inputCtrl
             }
         };
     }

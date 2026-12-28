@@ -6,7 +6,7 @@ namespace IranVPN;
 public static class AppMeta
 {
     public const string Name = "Iran VPN";
-    public const string Version = "1.0.0";
+    public const string Version = "1.0.1";
     public const string SingBoxVersion = "1.14.11";
     public const string AuthorCredit = "Created by Amirali Jebelli";
     public const string AuthorGitHubUrl = "https://github.com/amraliiu88";
@@ -41,6 +41,165 @@ public static class Protos
         VLESS or VMESS or TROJAN or SHADOWSOCKS or HYSTERIA2 or TUIC or WIREGUARD or SOCKS5;
 }
 
+public static class ProtocolSpecs
+{
+    public static int DefaultPort(string proto) => proto switch
+    {
+        Protos.WIREGUARD => 51820,
+        Protos.OPENVPN => 1194,
+        Protos.L2TP_IPSEC or Protos.L2TP => 1701,
+        Protos.IKEV2 => 500,
+        Protos.PPTP => 1723,
+        Protos.SSH => 22,
+        Protos.SOCKS5 => 1080,
+        Protos.HTTP_PROXY => 8080,
+        Protos.SHADOWSOCKS or Protos.SSR => 8388,
+        _ => 443
+    };
+
+    public static string DefaultTransport(string proto) => proto switch
+    {
+        Protos.WIREGUARD or Protos.OPENVPN or Protos.HYSTERIA2 or Protos.TUIC
+            or Protos.L2TP_IPSEC or Protos.L2TP or Protos.IKEV2 => "udp",
+        _ => "tcp"
+    };
+
+    public static bool DefaultTls(string proto) => proto is
+        Protos.VLESS or Protos.VMESS or Protos.TROJAN or Protos.HYSTERIA2 or Protos.TUIC
+        or Protos.SSTP or Protos.OPENCONNECT;
+
+    public static string DefaultMethod(string proto) => proto switch
+    {
+        Protos.SHADOWSOCKS or Protos.SSR => "aes-256-gcm",
+        Protos.VMESS => "auto",
+        _ => ""
+    };
+
+    public static VpnProfile CreateManualDraft(string proto, string displayName) => new()
+    {
+        Protocol = proto,
+        Name = displayName,
+        Port = DefaultPort(proto),
+        Transport = DefaultTransport(proto),
+        Tls = DefaultTls(proto),
+        Method = DefaultMethod(proto),
+        Address = proto == Protos.WIREGUARD ? "10.0.0.2/32" : "",
+        Alpn = proto == Protos.TUIC ? "h3" : "",
+        CongestionCtrl = proto == Protos.TUIC ? "bbr" : "",
+        UdpRelayMode = proto == Protos.TUIC ? "native" : "",
+        NeedsCredentials = proto is Protos.OPENVPN or Protos.SSTP or Protos.L2TP_IPSEC or Protos.L2TP
+            or Protos.IKEV2 or Protos.OPENCONNECT or Protos.PPTP
+    };
+
+    /// <summary>
+    /// Returns true if the protocol uses Username/Password authentication (either required or optional).
+    /// </summary>
+    public static bool UsesUsernamePassword(string proto) => proto is
+        Protos.OPENVPN or Protos.SSTP or Protos.L2TP_IPSEC or Protos.L2TP
+        or Protos.IKEV2 or Protos.OPENCONNECT or Protos.PPTP
+        or Protos.SSH or Protos.SOCKS5 or Protos.HTTP_PROXY;
+
+    public static bool RequiresUsernamePassword(string proto, VpnProfile? p = null) => proto switch
+    {
+        Protos.SSTP or Protos.L2TP_IPSEC or Protos.L2TP or Protos.PPTP
+            or Protos.OPENCONNECT or Protos.IKEV2 => true,
+        Protos.OPENVPN => p?.NeedsCredentials == true || string.IsNullOrWhiteSpace(p?.RawConfig)
+            || (p!.RawConfig.Contains("auth-user-pass", StringComparison.OrdinalIgnoreCase) && string.IsNullOrEmpty(p.Username)),
+        _ => false
+    };
+
+    public static List<string> GetMissingRequiredFields(VpnProfile p)
+    {
+        var missing = new List<string>();
+        if (string.IsNullOrWhiteSpace(p.Server)) missing.Add("server");
+
+        switch (p.Protocol)
+        {
+            case Protos.VLESS:
+            case Protos.VMESS:
+                if (string.IsNullOrWhiteSpace(p.Uuid)) missing.Add("uuid");
+                break;
+            case Protos.TROJAN:
+            case Protos.HYSTERIA2:
+                if (string.IsNullOrWhiteSpace(p.Password)) missing.Add("password");
+                break;
+            case Protos.SHADOWSOCKS:
+            case Protos.SSR:
+                if (string.IsNullOrWhiteSpace(p.Password)) missing.Add("password");
+                if (string.IsNullOrWhiteSpace(p.Method)) missing.Add("method");
+                break;
+            case Protos.TUIC:
+                if (string.IsNullOrWhiteSpace(p.Uuid)) missing.Add("uuid");
+                if (string.IsNullOrWhiteSpace(p.Password)) missing.Add("password");
+                break;
+            case Protos.WIREGUARD:
+                if (string.IsNullOrWhiteSpace(p.PrivateKey)) missing.Add("privateKey");
+                if (string.IsNullOrWhiteSpace(p.PublicKey)) missing.Add("publicKey");
+                break;
+            case Protos.OPENVPN:
+                if (RequiresUsernamePassword(p.Protocol, p))
+                {
+                    if (string.IsNullOrWhiteSpace(p.Username)) missing.Add("username");
+                    if (string.IsNullOrWhiteSpace(p.Password)) missing.Add("password");
+                }
+                break;
+            case Protos.SSTP:
+            case Protos.L2TP:
+            case Protos.PPTP:
+            case Protos.OPENCONNECT:
+            case Protos.IKEV2:
+                if (string.IsNullOrWhiteSpace(p.Username)) missing.Add("username");
+                if (string.IsNullOrWhiteSpace(p.Password)) missing.Add("password");
+                break;
+            case Protos.L2TP_IPSEC:
+                if (string.IsNullOrWhiteSpace(p.Username)) missing.Add("username");
+                if (string.IsNullOrWhiteSpace(p.Password)) missing.Add("password");
+                if (string.IsNullOrWhiteSpace(p.PresharedKey)) missing.Add("presharedKey");
+                break;
+            case Protos.SSH:
+                if (string.IsNullOrWhiteSpace(p.Username)) missing.Add("username");
+                if (string.IsNullOrWhiteSpace(p.Password) && string.IsNullOrWhiteSpace(p.PrivateKey))
+                    missing.Add("passwordOrKey");
+                break;
+            case Protos.MTPROTO:
+                if (string.IsNullOrWhiteSpace(p.Secret)) missing.Add("secret");
+                break;
+            case Protos.SOCKS5:
+            case Protos.HTTP_PROXY:
+                // Username/Password are optional for proxies, required only if one is filled without the other
+                if (!string.IsNullOrWhiteSpace(p.Username) && string.IsNullOrWhiteSpace(p.Password))
+                    missing.Add("password");
+                break;
+        }
+        return missing;
+    }
+
+    public static string FieldLabel(string key, bool isRtl) => key switch
+    {
+        "server" => isRtl ? "آدرس سرور (Server Host / IP)" : "Server Host / IP",
+        "username" => isRtl ? "نام کاربری (Username)" : "Username",
+        "password" => isRtl ? "رمز عبور (Password)" : "Password",
+        "passwordOrKey" => isRtl ? "رمز عبور یا کلید خصوصی SSH" : "Password or SSH Private Key",
+        "presharedKey" => isRtl ? "کلید اشتراکی (IPsec PSK)" : "Pre-shared Key (IPsec PSK)",
+        "uuid" => "UUID",
+        "method" => isRtl ? "روش رمزنگاری (Cipher / Method)" : "Cipher / Method",
+        "privateKey" => isRtl ? "کلید خصوصی (Private Key)" : "Private Key",
+        "publicKey" => isRtl ? "کلید عمومی سرور (Public Key)" : "Peer Public Key",
+        "secret" => isRtl ? "کلید سکرت (Secret)" : "Secret",
+        _ => key
+    };
+
+    public static string DefaultsSummary(VpnProfile p, bool isRtl)
+    {
+        var port = p.Port > 0 ? p.Port : DefaultPort(p.Protocol);
+        var tr = string.IsNullOrWhiteSpace(p.Transport) ? DefaultTransport(p.Protocol) : p.Transport;
+        var mtu = p.Mtu is >= 1280 and <= 9000 ? p.Mtu : 1420;
+        return isRtl
+            ? $"پیش‌فرض‌ها: پورت {port} · {tr.ToUpperInvariant()} · MTU {mtu} (تغییر در حالت پیشرفته)"
+            : $"Defaults: Port {port} · {tr.ToUpperInvariant()} · MTU {mtu} (change in Advanced Mode)";
+    }
+}
+
 public sealed record FamilyInfo(
     string Id,
     string NameEn,
@@ -60,19 +219,19 @@ public static class ProtocolCatalog
     [
         new("V2RAY_XRAY", "V2Ray / Xray", "V2Ray / Xray", "#3186FF", "V2", [Protos.VLESS, Protos.VMESS], ["CLIPBOARD", "QR", "FILE", "SUBSCRIPTION", "MANUAL"]),
         new("WIREGUARD", "WireGuard", "WireGuard", "#E0405A", "WG", [Protos.WIREGUARD], ["CLIPBOARD", "QR", "FILE", "MANUAL"]),
-        new("OPENVPN", "OpenVPN", "OpenVPN", "#F38A20", "OV", [Protos.OPENVPN], ["CLIPBOARD", "QR", "FILE", "MANUAL"], "Uses system openvpn binary if installed.", "در صورت نصب بودن openvpn سیستم استفاده می‌شود."),
-        new("SSTP", "SSTP (MS-SSTP)", "SSTP", "#00A3D7", "SS", [Protos.SSTP], ["CLIPBOARD", "QR", "FILE", "MANUAL"], "Uses OS RAS on Windows or sstpc on Linux/macOS.", "در ویندوز با RAS بومی و در لینوکس/مک با sstpc کار می‌کند."),
-        new("L2TP", "L2TP / IPsec", "L2TP", "#7F8C9A", "L2", [Protos.L2TP_IPSEC, Protos.L2TP], ["CLIPBOARD", "QR", "FILE", "MANUAL"], "Legacy protocol; plain L2TP has no encryption.", "پروتکل قدیمی؛ L2TP بدون IPsec فاقد رمزنگاری است.", true),
-        new("IKEV2", "IKEv2 / IPsec", "IKEv2", "#34A853", "IK", [Protos.IKEV2], ["CLIPBOARD", "QR", "FILE", "MANUAL"]),
-        new("CISCO", "Cisco (OpenConnect)", "Cisco VPN", "#049FD9", "OC", [Protos.OPENCONNECT], ["CLIPBOARD", "QR", "FILE", "MANUAL"]),
-        new("PPTP", "PPTP (Insecure)", "PPTP (ناامن)", "#FC413D", "PP", [Protos.PPTP], ["CLIPBOARD", "QR", "FILE", "MANUAL"], "CRITICAL: PPTP is broken and insecure.", "هشدار جدی: PPTP منسوخ و ناامن است.", true),
+        new("OPENVPN", "OpenVPN", "OpenVPN", "#F38A20", "OV", [Protos.OPENVPN], ["CLIPBOARD", "QR", "FILE", "MANUAL"], "Enter Username & Password if your .ovpn uses auth-user-pass. Uses system openvpn binary if installed.", "اگر فایل .ovpn نیاز به نام کاربری و رمز دارد، همین‌جا وارد کنید. در صورت نصب بودن openvpn سیستم استفاده می‌شود."),
+        new("SSTP", "SSTP (MS-SSTP)", "SSTP", "#00A3D7", "SS", [Protos.SSTP], ["CLIPBOARD", "QR", "FILE", "MANUAL"], "Requires Server, Username & Password. Uses OS RAS on Windows or sstpc on Linux/macOS.", "سرور، نام کاربری و رمز عبور ضروری هستند. در ویندوز با RAS بومی و در لینوکس/مک با sstpc کار می‌کند."),
+        new("L2TP", "L2TP / IPsec", "L2TP", "#7F8C9A", "L2", [Protos.L2TP_IPSEC, Protos.L2TP], ["CLIPBOARD", "QR", "FILE", "MANUAL"], "L2TP/IPsec requires Server, Username, Password & PSK. Legacy protocol; plain L2TP has no encryption.", "L2TP/IPsec به سرور، نام کاربری، رمز و PSK نیاز دارد. پروتکل قدیمی؛ L2TP بدون IPsec فاقد رمزنگاری است.", true),
+        new("IKEV2", "IKEv2 / IPsec", "IKEv2", "#34A853", "IK", [Protos.IKEV2], ["CLIPBOARD", "QR", "FILE", "MANUAL"], "Requires Server, Username & Password (optional PSK/cert in Advanced Mode).", "سرور، نام کاربری و رمز عبور ضروری هستند (PSK یا گواهی اختیاری در حالت پیشرفته)."),
+        new("CISCO", "Cisco (OpenConnect)", "Cisco VPN", "#049FD9", "OC", [Protos.OPENCONNECT], ["CLIPBOARD", "QR", "FILE", "MANUAL"], "Requires Server, Username & Password (optional Auth Group). Uses OpenConnect/AnyConnect when installed.", "سرور، نام کاربری و رمز عبور ضروری هستند (گروه احراز هویت اختیاری)."),
+        new("PPTP", "PPTP (Insecure)", "PPTP (ناامن)", "#FC413D", "PP", [Protos.PPTP], ["CLIPBOARD", "QR", "FILE", "MANUAL"], "CRITICAL: PPTP is broken and insecure. Requires Server, Username & Password.", "هشدار جدی: PPTP منسوخ و ناامن است. سرور، نام کاربری و رمز عبور ضروری هستند.", true),
         new("TROJAN", "Trojan", "Trojan", "#8E5FF5", "TR", [Protos.TROJAN], ["CLIPBOARD", "QR", "FILE", "SUBSCRIPTION", "MANUAL"]),
         new("SHADOWSOCKS", "Shadowsocks / SSR", "Shadowsocks", "#26A4E3", "SC", [Protos.SHADOWSOCKS, Protos.SSR], ["CLIPBOARD", "QR", "FILE", "SUBSCRIPTION", "MANUAL"], "SSR is legacy (awareness only).", "SSR قدیمی و فقط نمایشی است."),
         new("HYSTERIA", "Hysteria 2", "Hysteria", "#FF6B35", "H2", [Protos.HYSTERIA2], ["CLIPBOARD", "QR", "FILE", "SUBSCRIPTION", "MANUAL"]),
         new("TUIC", "TUIC v5", "TUIC", "#00B95C", "TU", [Protos.TUIC], ["CLIPBOARD", "QR", "FILE", "SUBSCRIPTION", "MANUAL"]),
-        new("SSH", "SSH Tunnel", "SSH", "#5E6AD2", "SH", [Protos.SSH], ["CLIPBOARD", "QR", "MANUAL"], "TCP only; UDP/STUN blocked against WebRTC leaks.", "فقط TCP؛ بسته‌های UDP/STUN برای جلوگیری از نشت WebRTC مسدود می‌شوند."),
-        new("SOCKS_HTTP", "SOCKS5 / HTTP Proxy", "SOCKS / HTTP", "#00BFA5", "PX", [Protos.SOCKS5, Protos.HTTP_PROXY], ["CLIPBOARD", "QR", "MANUAL"]),
-        new("MTPROTO", "MTProto (Telegram)", "MTProto", "#2AABEE", "TG", [Protos.MTPROTO], ["CLIPBOARD", "QR", "MANUAL"], "Dedicated to Telegram only (tg://proxy).", "فقط برای تلگرام است."),
+        new("SSH", "SSH Tunnel", "SSH", "#5E6AD2", "SH", [Protos.SSH], ["CLIPBOARD", "QR", "MANUAL"], "TCP only; UDP/STUN blocked against WebRTC leaks. Username + Password or Private Key required.", "فقط TCP؛ بسته‌های UDP/STUN مسدود می‌شوند. نام کاربری و رمز عبور یا کلید خصوصی ضروری است."),
+        new("SOCKS_HTTP", "SOCKS5 / HTTP Proxy", "SOCKS / HTTP", "#00BFA5", "PX", [Protos.SOCKS5, Protos.HTTP_PROXY], ["CLIPBOARD", "QR", "MANUAL"], "Server required; Username & Password optional if your proxy needs auth.", "آدرس سرور ضروری است؛ نام کاربری و رمز عبور در صورت نیاز سرور اختیاری هستند."),
+        new("MTPROTO", "MTProto (Telegram)", "MTProto", "#2AABEE", "TG", [Protos.MTPROTO], ["CLIPBOARD", "QR", "MANUAL"], "Dedicated to Telegram only (tg://proxy). Requires Server & Secret.", "فقط برای تلگرام است. آدرس سرور و Secret ضروری هستند."),
         new("NPV_TUNNEL", "NPV Tunnel (Compatible)", "NPV Tunnel", "#FFB300", "NP", [Protos.VLESS, Protos.VMESS, Protos.TROJAN, Protos.SSH], ["CLIPBOARD", "FILE"], "Only unencrypted NPVO1/NPVT1 supported; npvs1: rejected.", "فقط NPVO1/NPVT1 غیررمزگذاری‌شده پشتیبانی می‌شوند.", false),
     ];
 
@@ -117,6 +276,8 @@ public sealed class VpnProfile
     public string PublicKey { get; set; } = "";
     public string PresharedKey { get; set; } = "";
     public string Address { get; set; } = "";
+    public string AuthGroup { get; set; } = "";
+    public bool NeedsCredentials { get; set; }
     public string Transport { get; set; } = "tcp";
     public bool Tls { get; set; } = true;
     public string Sni { get; set; } = "";

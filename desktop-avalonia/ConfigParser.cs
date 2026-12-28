@@ -104,7 +104,9 @@ public static class ConfigParser
         if (trim.Contains("remote ", StringComparison.OrdinalIgnoreCase) &&
             (trim.Contains("<ca>", StringComparison.OrdinalIgnoreCase) ||
              trim.Contains("client", StringComparison.OrdinalIgnoreCase) ||
-             trim.Contains("dev tun", StringComparison.OrdinalIgnoreCase)))
+             trim.Contains("dev tun", StringComparison.OrdinalIgnoreCase) ||
+             trim.Contains("auth-user-pass", StringComparison.OrdinalIgnoreCase) ||
+             trim.Contains("cipher ", StringComparison.OrdinalIgnoreCase)))
         {
             Append(report, ParseOvpn(trim), seen);
             return report;
@@ -254,6 +256,12 @@ public static class ConfigParser
         if (lower.StartsWith("hy2://") || lower.StartsWith("hysteria2://")) return ParseHy2(line);
         if (lower.StartsWith("tuic://")) return ParseTuic(line);
         if (lower.StartsWith("wireguard://") || lower.StartsWith("wg://")) return ParseWireGuardUri(line);
+        if (lower.StartsWith("openvpn://") || lower.StartsWith("ovpn://")) return ParseOsVpnUri(line, Protos.OPENVPN);
+        if (lower.StartsWith("sstp://")) return ParseOsVpnUri(line, Protos.SSTP);
+        if (lower.StartsWith("l2tp://")) return ParseOsVpnUri(line, Protos.L2TP_IPSEC);
+        if (lower.StartsWith("ikev2://")) return ParseOsVpnUri(line, Protos.IKEV2);
+        if (lower.StartsWith("openconnect://") || lower.StartsWith("cisco://") || lower.StartsWith("anyconnect://")) return ParseOsVpnUri(line, Protos.OPENCONNECT);
+        if (lower.StartsWith("pptp://")) return ParseOsVpnUri(line, Protos.PPTP);
         if (lower.StartsWith("ssh://")) return ParseSsh(line);
         if (lower.StartsWith("socks5://") || lower.StartsWith("socks://") || lower.StartsWith("socks5h://")) return ParseSocksUri(line);
         if ((lower.StartsWith("http://") || lower.StartsWith("https://")) && line.Contains('@')) return ParseHttpProxyUri(line);
@@ -575,6 +583,7 @@ public static class ConfigParser
         foreach (var rawLine in raw.Split('\n'))
         {
             var ln = rawLine.Trim();
+            if (string.IsNullOrEmpty(ln) || ln.StartsWith('#') || ln.StartsWith(';')) continue;
             if (ln.StartsWith("remote ", StringComparison.OrdinalIgnoreCase))
             {
                 var parts = ln.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries);
@@ -583,10 +592,46 @@ public static class ConfigParser
             }
             else if (ln.StartsWith("proto tcp", StringComparison.OrdinalIgnoreCase))
                 p.Transport = "tcp";
+            else if (ln.StartsWith("auth-user-pass", StringComparison.OrdinalIgnoreCase))
+                p.NeedsCredentials = true;
+            else if (ln.StartsWith("tun-mtu ", StringComparison.OrdinalIgnoreCase))
+            {
+                var parts = ln.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries);
+                if (parts.Length >= 2) p.Mtu = ParsePort(parts[1], 1420);
+            }
         }
-        if (string.IsNullOrEmpty(p.Server))
-            return new ImportItem("INCOMPLETE", Protos.OPENVPN, p.Name, "Missing remote server", MissingFields: ["server"], Profile: p);
+        var missing = ProtocolSpecs.GetMissingRequiredFields(p);
+        if (missing.Count > 0)
+            return new ImportItem("INCOMPLETE", Protos.OPENVPN, p.Name,
+                p.NeedsCredentials ? "This .ovpn requires Username & Password." : "Missing required OpenVPN fields.",
+                MissingFields: [.. missing], Profile: p);
         return new ImportItem("IMPORTED", Protos.OPENVPN, p.Name, Profile: p);
+    }
+
+    private static ImportItem ParseOsVpnUri(string line, string defaultProto)
+    {
+        if (!Uri.TryCreate(line, UriKind.Absolute, out var u) || string.IsNullOrEmpty(u.Host))
+            return new ImportItem("INVALID", defaultProto, "", $"Malformed {defaultProto.ToLowerInvariant()}:// URI");
+        var q = ParseQuery(u.Query);
+        var (user, pw) = ParseUserInfo(u);
+        var psk = Get(q, "psk");
+        if (string.IsNullOrEmpty(psk)) psk = Get(q, "presharedKey");
+        var proto = defaultProto;
+        if (defaultProto == Protos.L2TP_IPSEC && string.IsNullOrEmpty(psk) && Get(q, "ipsec").Equals("0", StringComparison.OrdinalIgnoreCase))
+            proto = Protos.L2TP;
+        var p = MakeBase(proto, UnescapeFragment(u), u.Host, u.Port > 0 ? u.Port : ProtocolSpecs.DefaultPort(proto));
+        p.Transport = ProtocolSpecs.DefaultTransport(proto);
+        p.Tls = ProtocolSpecs.DefaultTls(proto);
+        p.Username = string.IsNullOrEmpty(user) ? Get(q, "user") : user;
+        p.Password = string.IsNullOrEmpty(pw) ? Get(q, "pass") : pw;
+        p.PresharedKey = psk;
+        p.AuthGroup = Get(q, "group");
+        p.Sni = Get(q, "sni");
+        p.NeedsCredentials = true;
+        var missing = ProtocolSpecs.GetMissingRequiredFields(p);
+        if (missing.Count > 0)
+            return new ImportItem("INCOMPLETE", proto, p.Name, "Missing required credentials", MissingFields: [.. missing], Profile: p);
+        return new ImportItem("IMPORTED", proto, p.Name, Profile: p);
     }
 
     private static ImportItem ParseSsh(string line)
@@ -598,8 +643,9 @@ public static class ConfigParser
         p.Tls = false;
         p.Username = user;
         p.Password = pw;
-        if (string.IsNullOrEmpty(p.Username))
-            return new ImportItem("INCOMPLETE", Protos.SSH, p.Name, "Missing username", MissingFields: ["username"], Profile: p);
+        var missing = ProtocolSpecs.GetMissingRequiredFields(p);
+        if (missing.Count > 0)
+            return new ImportItem("INCOMPLETE", Protos.SSH, p.Name, "Missing SSH credentials", MissingFields: [.. missing], Profile: p);
         return new ImportItem("IMPORTED", Protos.SSH, p.Name, Profile: p);
     }
 

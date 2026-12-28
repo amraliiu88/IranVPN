@@ -7,6 +7,7 @@ internal static class Program
 {
     public static bool SplashShownThisProcess { get; set; }
     public static string? InitialTabOverride { get; private set; }
+    public static string? EditProtoOverride { get; private set; }
     public static bool SkipSplash { get; private set; }
 
     [STAThread]
@@ -19,6 +20,7 @@ internal static class Program
         {
             if (a == "--skip-splash") SkipSplash = true;
             if (a.StartsWith("--tab=")) InitialTabOverride = a[6..];
+            if (a.StartsWith("--edit-proto=")) EditProtoOverride = a[13..];
         }
 
         BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
@@ -60,7 +62,61 @@ internal static class Program
             return 1;
         }
 
-        // Write configs for all 10 sing-box connectable protocols and optionally verify with sing-box check
+        // Verify credential detection for .ovpn (auth-user-pass vs cert-only) and OS-native VPN URIs
+        var ovpnAuth = "client\ndev tun\nproto udp\nremote vpn.example.com 1194\nauth-user-pass\n";
+        var ovpnAuthRep = ConfigParser.ParseBatch(ovpnAuth, []);
+        if (ovpnAuthRep.Incomplete != 1 || ovpnAuthRep.Items[0].MissingFields?.Contains("username") != true || ovpnAuthRep.Items[0].MissingFields?.Contains("password") != true)
+        {
+            Console.Error.WriteLine("FAIL: .ovpn auth-user-pass did not flag username & password!");
+            return 4;
+        }
+        Console.WriteLine("  PASS .ovpn auth-user-pass flags username & password as INCOMPLETE");
+
+        var ovpnCert = "client\ndev tun\nproto tcp\nremote vpn.example.com 443\n<ca>\nCERT\n</ca>\n";
+        var ovpnCertRep = ConfigParser.ParseBatch(ovpnCert, []);
+        if (ovpnCertRep.Imported != 1)
+        {
+            Console.Error.WriteLine("FAIL: cert-only .ovpn should import directly!");
+            return 5;
+        }
+        Console.WriteLine("  PASS cert-only .ovpn imports directly without blocking");
+
+        foreach (var (uri, expectedMissing) in new (string, string[])[]
+        {
+            ("l2tp://vpn.example.com", ["username", "password", "presharedKey"]),
+            ("sstp://vpn.example.com", ["username", "password"]),
+            ("ikev2://vpn.example.com", ["username", "password"]),
+            ("openconnect://vpn.example.com", ["username", "password"]),
+            ("pptp://vpn.example.com", ["username", "password"]),
+            ("ssh://alice@vpn.example.com", ["passwordOrKey"]),
+        })
+        {
+            var r = ConfigParser.ParseBatch(uri, []);
+            if (r.Incomplete != 1 || expectedMissing.Any(m => r.Items[0].MissingFields?.Contains(m) != true))
+            {
+                Console.Error.WriteLine($"FAIL: {uri} missing fields mismatch: {string.Join(",", r.Items[0].MissingFields ?? [])}");
+                return 6;
+            }
+            Console.WriteLine($"  PASS {uri} flags [{string.Join(", ", r.Items[0].MissingFields!)}]");
+        }
+
+        // Verify ProtocolSpecs default ports & required checks for all 19 protocols
+        var expectedPorts = new Dictionary<string, int>
+        {
+            [Protos.WIREGUARD] = 51820, [Protos.OPENVPN] = 1194, [Protos.L2TP_IPSEC] = 1701,
+            [Protos.L2TP] = 1701, [Protos.IKEV2] = 500, [Protos.PPTP] = 1723, [Protos.SSH] = 22,
+            [Protos.SOCKS5] = 1080, [Protos.HTTP_PROXY] = 8080, [Protos.SHADOWSOCKS] = 8388,
+            [Protos.SSTP] = 443, [Protos.OPENCONNECT] = 443, [Protos.VLESS] = 443
+        };
+        foreach (var (proto, expPort) in expectedPorts)
+        {
+            var d = ProtocolSpecs.CreateManualDraft(proto, "Test");
+            if (d.Port != expPort) { Console.Error.WriteLine($"FAIL default port {proto}: {d.Port} != {expPort}"); return 7; }
+            if (ProtocolSpecs.GetMissingRequiredFields(d).Count == 0) { Console.Error.WriteLine($"FAIL empty {proto} must require fields"); return 8; }
+        }
+        Console.WriteLine("  PASS ProtocolSpecs default ports & required validation across all families");
+
+        // Write configs for all 10 sing-box connectable protocols and verify with sing-box check
         var core = AppPaths.SingBoxBinaryPath;
         var outDir = Path.Combine(Path.GetTempPath(), "iranvpn-selftest");
         Directory.CreateDirectory(outDir);
@@ -93,7 +149,7 @@ internal static class Program
         var vs = new VaultStore();
         vs.Update(v => v.Preferences.Language = "en");
         if (vs.Data.Preferences.Language != "en") return 3;
-        Console.WriteLine($"PASS all {checkedCount} sing-box configs & encrypted vault verified!");
+        Console.WriteLine($"PASS all {checkedCount} sing-box configs, credential checks & encrypted vault verified!");
         return 0;
     }
 }
