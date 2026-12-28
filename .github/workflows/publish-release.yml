@@ -1,0 +1,64 @@
+name: Publish Release Assets to GitHub Releases
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - '.github/workflows/publish-release.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish-assets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Download release files, verify SHA-256, and attach to v1.0.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: v1.0.0
+        run: |
+          set -euo pipefail
+          mkdir -p assets
+          cd assets
+
+          download_and_verify() {
+            local name="$1"
+            local id="$2"
+            local expected="$3"
+            local url="https://drive.usercontent.google.com/download?id=${id}&export=download&confirm=t"
+            echo "Downloading ${name}..."
+            curl -fSL --retry 3 --retry-delay 5 -o "${name}" "${url}"
+            local actual
+            actual="$(sha256sum "${name}" | awk '{print $1}')"
+            if [ "${actual}" != "${expected}" ]; then
+              echo "SHA-256 mismatch for ${name}: expected=${expected} actual=${actual}" >&2
+              exit 1
+            fi
+            echo "VERIFIED ${name} ($(stat -c%s "${name}") bytes)"
+          }
+
+          download_and_verify "IranVPN-Android.apk" "1O4_AT0Sq3njykFnxRlD_fNR2E5IW3SYK" "ee8f611dc5b9c054a9e43b3dd99200786b791212d4249bd54806ae918cdae823"
+          download_and_verify "IranVPN-Windows-Setup.exe" "1Kfguwx7ft5tgGn7k737-GDqcIX0krFKH" "dedeeef0bec753d5071c895abc91d22a4ff223e57257c3b9defe58b9267bcacd"
+          download_and_verify "IranVPN-Linux.deb" "10nVQH265IUo3rH8H4QvSsfcMN-likX17" "72a074a0a1ed67671203a84bdcf90494fcc46302239c9badda251594b7f9b491"
+          download_and_verify "IranVPN-macOS.zip" "1__XNUIOdbGVXAnUGHyXEOadi5NiSLF5J" "dd9f1900c7b992da1a2344a3ec2b8c5a6e5f92cd75e6d7e4bf5506dfa9ca3eab"
+          download_and_verify "android-native-libs-v1.0.0.tar.gz" "1W8A3paSxUyThD4zmJIQFta-SiX_LjAEO" "31f6d10bc04d96a20ef00f206871892b2769b1284cce227a593dd5c03997263d"
+
+          echo "Rebuilding verified SHA256SUMS.txt..."
+          sha256sum IranVPN-Android.apk IranVPN-Windows-Setup.exe IranVPN-Linux.deb IranVPN-macOS.zip android-native-libs-v1.0.0.tar.gz > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+          echo "Uploading all 6 assets to GitHub Release ${TAG}..."
+          gh release upload "${TAG}" \
+            IranVPN-Android.apk \
+            IranVPN-Windows-Setup.exe \
+            IranVPN-Linux.deb \
+            IranVPN-macOS.zip \
+            android-native-libs-v1.0.0.tar.gz \
+            SHA256SUMS.txt \
+            --repo "${REPO}" \
+            --clobber
+          echo "Done! All assets published to GitHub Releases."
