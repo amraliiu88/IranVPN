@@ -1,0 +1,40 @@
+# Secrets & Signing Keys — NEVER commit to GitHub!
+keystore/
+*.jks
+*.keystore
+*.p12
+*.pem
+*.key
+vault.enc
+vault.key
+local.properties
+
+# Gradle & Android build outputs
+.gradle/
+.kotlin/
+build/
+**/build/
+*.iml
+.idea/
+captures/
+
+# Cached / downloaded large third-party binaries
+.cache-engines/
+desktop/assets/*.gz
+release-apks/*.apk
+release-desktop/AmirIT-*
+release-desktop/IranVPN-*
+release-windows/
+
+# OS / Editor files
+.DS_Store
+Thumbs.db
+__pycache__/
+*.pyc
+*.log
+*.tmp
+
+# Large prebuilt native libraries (attached as android-native-libs-v1.0.0.tar.gz in GitHub Releases)
+engine-proxy/src/main/jniLibs/
+engine-openconnect/src/main/jniLibs/
+localmaven/

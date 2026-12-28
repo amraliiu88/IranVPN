@@ -1,0 +1,321 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+  <title>Iran VPN</title>
+  <link rel="icon" type="image/png" href="favicon.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="theme-dark">
+  <div id="memorialSplash" class="memorial-splash" hidden>
+    <div class="splash-center">
+      <img src="iran_vpn_mark.png" alt="Iran VPN" class="splash-mark">
+      <h1 class="splash-title">Iran VPN</h1>
+      <div class="splash-fa" dir="rtl">
+        <div class="splash-fa-title">به یاد جاویدنامان وطن</div>
+        <div class="splash-fa-sub">۱۸ و ۱۹ دی — به یاد کسانی که در ایران کشته شدند</div>
+      </div>
+      <div class="splash-en" dir="ltr">
+        <div class="splash-en-title">In Memory of Iran's Fallen</div>
+        <div class="splash-en-sub">18 &amp; 19 Dey — Remembering those killed in Iran</div>
+      </div>
+    </div>
+    <div class="splash-footer" dir="ltr">Created by Amirali Jebelli</div>
+  </div>
+
+  <div class="ambient-bg" id="ambientBg"></div>
+
+  <main class="shell">
+    <!-- Tab 0: Fixed single-page Home -->
+    <section id="tab-home" class="tab-view active home-fixed">
+      <header class="home-header">
+        <div class="brand-lockup">
+          <img src="iran_vpn_mark.png" alt="Iran VPN" class="brand-mark">
+          <div class="brand-texts">
+            <div class="brand-name" id="brandNameTitle">Iran VPN</div>
+            <a href="https://github.com/amraliiu88" target="_blank" rel="noopener noreferrer" class="author-link">Created by Amirali Jebelli</a>
+          </div>
+        </div>
+        <span class="badge-pill" id="homeRouteBadge">Direct</span>
+      </header>
+
+      <div class="orb-wrap">
+        <button id="connectOrb" class="connect-orb state-disconnected" type="button" aria-label="Connect">
+          <div class="orb-ring"></div>
+          <svg class="orb-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round">
+            <path d="M12 3v9"></path>
+            <path d="M6.8 6.4a8 8 0 1 0 10.4 0"></path>
+          </svg>
+          <span class="orb-label" id="orbLabel">اتصال</span>
+        </button>
+        <div class="home-status-line" id="homeStatusLine">قطع</div>
+      </div>
+
+      <div class="glass-card home-compact-card" id="homeActiveCard">
+        <div class="row-between">
+          <div class="active-meta">
+            <div class="proto-badge" id="homeProtoBadge">--</div>
+            <div class="active-texts">
+              <div class="title-sm ellipsis" id="homeProfileName">هنوز سروری انتخاب نشده</div>
+              <div class="sub-sm ellipsis" id="homeProfileSub">—</div>
+            </div>
+          </div>
+          <button class="text-btn" id="homePickServerBtn" type="button">انتخاب</button>
+        </div>
+        <div class="home-mini-meta">
+          <span id="homePing">پینگ: —</span>
+          <span id="homeExitIp" dir="ltr">IP: —</span>
+          <span id="homeDuration" dir="ltr">00:00</span>
+        </div>
+      </div>
+
+      <div class="glass-card home-compact-card">
+        <div class="stats-grid">
+          <div class="stat-cell">
+            <span class="stat-lbl" id="lblDl">دانلود</span>
+            <strong class="stat-val blue" id="homeDlSpeed" dir="ltr">0 B/s</strong>
+          </div>
+          <div class="stat-cell">
+            <span class="stat-lbl" id="lblUl">آپلود</span>
+            <strong class="stat-val green" id="homeUlSpeed" dir="ltr">0 B/s</strong>
+          </div>
+          <div class="stat-cell">
+            <span class="stat-lbl" id="lblVol">حجم</span>
+            <strong class="stat-val" id="homeTotalVol" dir="ltr">0 B</strong>
+          </div>
+        </div>
+        <svg id="homeSparkline" class="sparkline" viewBox="0 0 300 40" preserveAspectRatio="none"></svg>
+        <div class="quota-mini" id="homeQuotaWrap" hidden>
+          <div class="quota-bar"><div class="quota-fill" id="homeQuotaFill"></div></div>
+          <span class="sub-xs" id="homeQuotaText"></span>
+        </div>
+      </div>
+
+      <div class="glass-card home-compact-card row-between">
+        <div>
+          <div class="title-xs" id="lblFullTunnel">Full Tunnel (حالت کامل)</div>
+          <div class="sub-xs" id="homeFullTunnelHint">System Proxy / TUN</div>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="homeFullTunnelToggle" checked>
+          <span class="slider"></span>
+        </label>
+      </div>
+    </section>
+
+    <!-- Tab 1: Unified Configs (Physical LEFT hamburger, RIGHT +) -->
+    <section id="tab-configs" class="tab-view scroll-view">
+      <header class="configs-topbar" dir="ltr">
+        <button class="glass-icon-btn" id="openDrawerBtn" type="button" aria-label="Menu">☰</button>
+        <h1 class="topbar-title" id="configsTitle">کانفیگ‌ها</h1>
+        <button class="glass-icon-btn primary-plus" id="openAddBtn" type="button" aria-label="Add">+</button>
+      </header>
+
+      <div class="search-row">
+        <input id="configSearch" type="search" class="glass-input" placeholder="جستجوی سرور یا پروتکل...">
+      </div>
+
+      <div class="batch-banner glass-card" id="batchBanner" hidden>
+        <span id="batchText">تست پینگ گروهی...</span>
+        <button class="mini-btn danger" id="stopBatchBtn" type="button">توقف</button>
+      </div>
+
+      <div class="bulk-bar glass-card" id="bulkBar" hidden>
+        <span id="bulkCount">0 انتخاب‌شده</span>
+        <div class="bulk-actions">
+          <button class="mini-btn" id="bulkMoveBtn" type="button">گروه</button>
+          <button class="mini-btn danger" id="bulkDeleteBtn" type="button">حذف</button>
+          <button class="mini-btn" id="bulkCancelBtn" type="button">لغو</button>
+        </div>
+      </div>
+
+      <div class="filter-chips" id="filterChips"></div>
+      <div class="configs-list" id="configsList"></div>
+    </section>
+
+    <!-- Tab 2: Speed Test -->
+    <section id="tab-speed" class="tab-view scroll-view">
+      <header class="row-between speed-header">
+        <div>
+          <h1 class="topbar-title" id="speedTitle">تست سرعت</h1>
+          <div class="sub-xs" id="speedEngineLabel">Cloudflare Edge HTTPS / NDT7 / CDN</div>
+        </div>
+        <button class="glass-pill-btn" id="speedCompareBtn" type="button">مقایسه</button>
+      </header>
+
+      <div class="glass-card route-banner" id="speedRouteBanner">
+        <div class="title-xs" id="speedRouteTitle">اتصال مستقیم (بدون VPN)</div>
+        <div class="sub-xs" id="speedRouteMeta" dir="ltr">—</div>
+      </div>
+
+      <div class="glass-card gauge-card">
+        <div class="gauge-box">
+          <canvas id="speedGauge" width="440" height="320"></canvas>
+          <div class="gauge-center" dir="ltr">
+            <div class="gauge-value" id="gaugeValue">—</div>
+            <div class="gauge-unit" id="gaugeUnit">Mbps</div>
+          </div>
+        </div>
+        <div class="speed-stage" id="speedStage">آماده تست سرعت روی هر اینترنتی (مستقیم یا VPN)</div>
+        <button class="primary-btn speed-cta" id="speedStartBtn" type="button">شروع تست سرعت</button>
+        <button class="outline-btn warn-btn" id="speedDisconnectDirectBtn" type="button" hidden>قطع VPN و تست مستقیم</button>
+
+        <div class="speed-primary-grid">
+          <div class="speed-tile dl-tile">
+            <span class="sub-xs" id="spdLblDl">دانلود</span>
+            <strong dir="ltr"><span id="spdDl">—</span> <small>Mbps</small></strong>
+          </div>
+          <div class="speed-tile ul-tile">
+            <span class="sub-xs" id="spdLblUl">آپلود</span>
+            <strong dir="ltr"><span id="spdUl">—</span> <small>Mbps</small></strong>
+          </div>
+        </div>
+        <div class="speed-sec-grid">
+          <div class="mini-metric"><span class="sub-xs">Ping</span><strong id="spdPing" dir="ltr">—</strong></div>
+          <div class="mini-metric"><span class="sub-xs">Jitter</span><strong id="spdJitter" dir="ltr">—</strong></div>
+          <div class="mini-metric"><span class="sub-xs">Loss</span><strong id="spdLoss" dir="ltr">—</strong></div>
+        </div>
+        <div class="sub-xs" id="spdBytes" hidden></div>
+      </div>
+
+      <div class="glass-card row-between clickable" id="speedServerCard">
+        <div>
+          <div class="sub-xs" id="lblSpeedServer">سرور تست سرعت</div>
+          <div class="title-xs" id="speedServerLabel">خودکار (Cloudflare / NDT7 / CDN)</div>
+        </div>
+        <span class="link-text" id="lblChangeServer">تغییر</span>
+      </div>
+
+      <div class="row-between section-hdr">
+        <span class="title-xs" id="speedHistoryTitle">تاریخچه تست‌ها (0)</span>
+        <button class="text-btn danger-txt" id="speedClearHistoryBtn" type="button">پاک کردن</button>
+      </div>
+      <div id="speedHistoryList" class="history-list"></div>
+    </section>
+
+    <!-- Tab 3: Settings -->
+    <section id="tab-settings" class="tab-view scroll-view">
+      <h1 class="topbar-title" id="settingsTitle">تنظیمات</h1>
+
+      <div class="glass-card settings-group">
+        <div class="setting-row">
+          <span id="lblLang">زبان برنامه</span>
+          <select id="setLang" class="glass-select">
+            <option value="fa">فارسی (RTL)</option>
+            <option value="en">English (LTR)</option>
+          </select>
+        </div>
+        <div class="setting-row">
+          <span id="lblTheme">پوسته ظاهری</span>
+          <select id="setTheme" class="glass-select">
+            <option value="dark">OLED Dark (#000000)</option>
+            <option value="light">Light Matte</option>
+          </select>
+        </div>
+        <div class="setting-row">
+          <span id="lblMatte">حالت مات کم‌مصرف</span>
+          <label class="switch"><input type="checkbox" id="setMatte"><span class="slider"></span></label>
+        </div>
+        <div class="setting-row">
+          <span id="lblKillSwitch">Kill Switch (نگهداری تونل هنگام قطعی)</span>
+          <label class="switch"><input type="checkbox" id="setKillSwitch"><span class="slider"></span></label>
+        </div>
+        <div class="setting-row">
+          <span id="lblTunAdmin">استفاده از TUN در حالت Admin/Root</span>
+          <label class="switch"><input type="checkbox" id="setTunAdmin"><span class="slider"></span></label>
+        </div>
+        <div class="setting-row">
+          <span id="lblIpv6">حالت IPv6 و جلوگیری از نشت</span>
+          <select id="setIpv6" class="glass-select">
+            <option value="BLOCK_LEAK">BLOCK_LEAK</option>
+            <option value="ENABLED">ENABLED</option>
+            <option value="DISABLED_ALLOW_BYPASS">ALLOW_BYPASS</option>
+          </select>
+        </div>
+        <div class="setting-row">
+          <span id="lblDns">DNS</span>
+          <input id="setDns" class="glass-input compact" dir="ltr" placeholder="1.1.1.1,9.9.9.9">
+        </div>
+        <div class="setting-row">
+          <span id="lblMtu">MTU</span>
+          <input id="setMtu" type="number" class="glass-input compact" dir="ltr" min="1280" max="9000" value="1420">
+        </div>
+      </div>
+
+      <div class="glass-card info-box">
+        <div class="title-xs" id="lblPrivacyTitle">شفافیت حریم خصوصی و محدودیت‌ها</div>
+        <p class="sub-xs" id="lblPrivacyBody">
+          ذخیره‌سازی کانفیگ‌ها با AES-256-GCM رمزنگاری می‌شود و لاگ‌ها بدون رمز/کلید ثبت می‌شوند. VPN موقعیت GPS، مجوز لوکیشن، کوکی‌ها و اثر انگشت مرورگر را مخفی نمی‌کند و ناشناس بودن صددرصدی ایجاد نمی‌کند.
+        </p>
+        <div class="sub-xs" id="sysInfoLine" dir="ltr"></div>
+      </div>
+
+      <div class="glass-card settings-group">
+        <div class="row-between">
+          <span class="title-xs" id="lblLogsTitle">لاگ‌های تشخیصی (امن)</span>
+          <button class="mini-btn" id="refreshLogsBtn" type="button">تازه‌سازی</button>
+        </div>
+        <pre id="logsPre" class="logs-box" dir="ltr"></pre>
+        <button class="outline-btn danger-btn" id="wipeVaultBtn" type="button">پاکسازی کامل داده‌ها</button>
+      </div>
+    </section>
+  </main>
+
+  <!-- Floating Frosted Matte 4-Tab Bar (Home / Configs / Speed Test / Settings) -->
+  <div class="tabbar-scrim"></div>
+  <nav class="floating-tabbar glass-card" dir="ltr" id="tabBar">
+    <div class="tab-pill" id="tabPill"></div>
+    <button class="tab-btn active" data-tab="0" type="button">
+      <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 3l9 8h-3v9h-5v-6h-2v6H6v-9H3l9-8z"/></svg>
+      <span id="navHome">اتصال</span>
+    </button>
+    <button class="tab-btn" data-tab="1" type="button">
+      <svg viewBox="0 0 24 24" fill="currentColor"><path d="M4 6h16v4H4V6zm0 8h16v4H4v-4z"/></svg>
+      <span id="navConfigs">کانفیگ‌ها</span>
+    </button>
+    <button class="tab-btn" data-tab="2" type="button">
+      <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 4a9 9 0 0 0-9 9c0 2.4.9 4.6 2.5 6.3l1.4-1.4A7 7 0 1 1 19 13a6.9 6.9 0 0 1-1.9 4.9l1.4 1.4A9 9 0 0 0 12 4zm1 4h-2v5l3.5 3.5 1.4-1.4L13 12.2V8z"/></svg>
+      <span id="navSpeed">تست سرعت</span>
+    </button>
+    <button class="tab-btn" data-tab="3" type="button">
+      <svg viewBox="0 0 24 24" fill="currentColor"><path d="M19.1 12.9c.1-.3.1-.6.1-.9s0-.6-.1-.9l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.6-.9L14.6 3h-5.2l-.4 3c-.6.2-1.1.5-1.6.9l-2.5-1-2 3.5 2.1 1.6c-.1.3-.1.6-.1.9s0 .6.1.9l-2.1 1.6 2 3.5 2.5-1c.5.4 1 .7 1.6.9l.4 3h5.2l.4-3c.6-.2 1.1-.5 1.6-.9l2.5 1 2-3.5-2.1-1.6zM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg>
+      <span id="navSettings">تنظیمات</span>
+    </button>
+  </nav>
+
+  <!-- Opaque Frosted Matte Hamburger Drawer (LEFT) -->
+  <div class="drawer-backdrop" id="drawerBackdrop" hidden></div>
+  <aside class="glass-drawer" id="hamburgerDrawer" hidden>
+    <div class="row-between drawer-hdr">
+      <strong id="drawerTitle">مدیریت کانفیگ‌ها</strong>
+      <button class="mini-btn" id="closeDrawerBtn" type="button">✕</button>
+    </div>
+    <div class="drawer-items">
+      <button class="drawer-item" id="actPingAll" type="button">Ping All / تست پینگ همه</button>
+      <button class="drawer-item" id="actStopPing" type="button">توقف تست گروهی</button>
+      <button class="drawer-item" id="actFastest" type="button">انتخاب سریع‌ترین سرور سالم</button>
+      <button class="drawer-item" id="actSort" type="button">مرتب‌سازی: پینگ</button>
+      <button class="drawer-item" id="actMultiSelect" type="button">انتخاب چند کانفیگ (گروهی)</button>
+      <button class="drawer-item" id="actRefreshSubs" type="button">به‌روزرسانی Subscriptionها</button>
+      <button class="drawer-item" id="actBackup" type="button">پشتیبان‌گیری (JSON)</button>
+      <button class="drawer-item" id="actRestore" type="button">بازیابی پشتیبان (JSON)</button>
+      <button class="drawer-item danger-txt" id="actDedupe" type="button">حذف موارد تکراری (با پیش‌نمایش)</button>
+    </div>
+  </aside>
+
+  <!-- Hidden file inputs -->
+  <input id="fileImportInput" type="file" hidden>
+  <input id="fileRestoreInput" type="file" accept=".json,application/json" hidden>
+
+  <!-- Modal Host -->
+  <div class="modal-backdrop" id="modalBackdrop" hidden>
+    <div class="glass-modal" id="modalBox"></div>
+  </div>
+
+  <!-- Toast -->
+  <div class="toast" id="toast" hidden></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

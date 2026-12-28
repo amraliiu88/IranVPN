@@ -1,0 +1,16 @@
+Amir IT (OmniTunnel) Open-Source License Notice
+
+This repository contains original source code for Amir IT (Android and Desktop)
+and distributes release builds integrating GNU GPLv3-licensed sing-box binaries.
+Accordingly, the combined work is made available under the terms of the
+GNU General Public License v3.0 or later (GPL-3.0-or-later).
+
+Full official text of GPL-3.0:
+https://www.gnu.org/licenses/gpl-3.0.txt
+
+Individual third-party libraries remain licensed under their respective terms
+as listed in THIRD_PARTY_NOTICES.md.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.

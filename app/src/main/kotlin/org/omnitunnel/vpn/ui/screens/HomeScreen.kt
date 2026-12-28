@@ -1,0 +1,656 @@
+package org.omnitunnel.vpn.ui.screens
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.PowerSettingsNew
+import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Route
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import org.omnitunnel.core.engine.TunnelPhase
+import org.omnitunnel.core.engine.TunnelStats
+import org.omnitunnel.core.model.LatencyProbeType
+import org.omnitunnel.core.model.ProtocolType
+import org.omnitunnel.core.model.SplitTunnelMode
+import org.omnitunnel.core.model.SupportLevel
+import org.omnitunnel.core.model.VpnProfile
+import org.omnitunnel.vpn.R
+import org.omnitunnel.vpn.ui.components.LiquidGlassSurface
+import org.omnitunnel.vpn.ui.components.ProtocolIcon
+import org.omnitunnel.vpn.ui.components.ThroughputSparkline
+import org.omnitunnel.vpn.ui.components.liquidPressBounce
+import org.omnitunnel.vpn.ui.i18n.LocalAppStrings
+import org.omnitunnel.vpn.ui.theme.AmberWarn
+import org.omnitunnel.vpn.ui.theme.CrimsonError
+import org.omnitunnel.vpn.ui.theme.GlassBlueConnecting
+import org.omnitunnel.vpn.ui.theme.GlassGrayDisconnected
+import org.omnitunnel.vpn.ui.theme.GlassGreenConnected
+import org.omnitunnel.vpn.ui.theme.LocalGlassConfig
+import java.util.Locale
+
+/**
+ * Single-page, fixed, non-scrolling OLED Liquid Glass Home screen.
+ * Houses logo, connect orb, Full Tunnel switch + active route readout, active config,
+ * protocol, real ping, live download/upload speed, total data volume (+ quota bar if set),
+ * connection duration, exit IP, and dual-line sparkline all on one static screen.
+ */
+@Composable
+fun HomeScreen(
+    phase: TunnelPhase,
+    stats: TunnelStats,
+    profiles: List<VpnProfile>,
+    selectedProfile: VpnProfile?,
+    fullTunnelEnabled: Boolean,
+    splitTunnelMode: SplitTunnelMode,
+    onToggleFullTunnel: (Boolean) -> Unit,
+    onSelectProfile: (String) -> Unit,
+    onToggleConnect: () -> Unit,
+    onOpenProfiles: () -> Unit
+) {
+    val s = LocalAppStrings.current
+    val glassCfg = LocalGlassConfig.current
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var showQuickPicker by remember { mutableStateOf(false) }
+
+    LaunchedEffect(phase, stats.connectedSinceMs) {
+        while (phase == TunnelPhase.CONNECTED && stats.connectedSinceMs > 0L) {
+            nowMs = System.currentTimeMillis()
+            delay(1000L)
+        }
+    }
+
+    val statusColor by animateColorAsState(
+        targetValue = when (phase) {
+            TunnelPhase.CONNECTED -> GlassGreenConnected
+            TunnelPhase.CONNECTING, TunnelPhase.PREPARING, TunnelPhase.RECONNECTING, TunnelPhase.FAILOVER_SWITCHING -> GlassBlueConnecting
+            TunnelPhase.KILL_SWITCH_HOLD -> AmberWarn
+            TunnelPhase.ERROR -> CrimsonError
+            else -> GlassGrayDisconnected
+        },
+        animationSpec = if (glassCfg.reduceMotion) tween(0) else spring(stiffness = Spring.StiffnessLow),
+        label = "statusColor"
+    )
+
+    val isConnecting = phase == TunnelPhase.CONNECTING || phase == TunnelPhase.PREPARING ||
+        phase == TunnelPhase.RECONNECTING || phase == TunnelPhase.FAILOVER_SWITCHING
+    val pulse = rememberInfiniteTransition(label = "connectPulse")
+    val pulseScale by pulse.animateFloat(
+        initialValue = 1f,
+        targetValue = if (!glassCfg.reduceMotion && !glassCfg.matteLowPowerMode && isConnecting) 1.07f else 1f,
+        animationSpec = infiniteRepeatable(tween(950), RepeatMode.Reverse),
+        label = "pulseScale"
+    )
+
+    val statusText = when (phase) {
+        TunnelPhase.DISCONNECTED -> s.disconnected
+        TunnelPhase.PREPARING, TunnelPhase.CONNECTING -> s.connecting
+        TunnelPhase.CONNECTED -> s.connected
+        TunnelPhase.RECONNECTING -> s.reconnecting
+        TunnelPhase.FAILOVER_SWITCHING -> s.failoverSwitching
+        TunnelPhase.KILL_SWITCH_HOLD -> s.killSwitchHold
+        TunnelPhase.DISCONNECTING -> s.disconnected
+        TunnelPhase.ERROR -> s.error
+    }
+
+    val elapsedSec = if (phase == TunnelPhase.CONNECTED && stats.connectedSinceMs > 0L) {
+        ((nowMs - stats.connectedSinceMs) / 1000L).coerceAtLeast(0L)
+    } else 0L
+
+    val activeLatencyMs = stats.latencyMs ?: selectedProfile?.lastLatencyMs
+    val activeLatencyType = if (stats.latencyMs != null) stats.latencyType else (selectedProfile?.lastLatencyType ?: LatencyProbeType.NONE)
+    val activeFailed = selectedProfile?.lastTestFailed == true && activeLatencyMs == null
+
+    // Honest traffic route readout reflecting real protocol capability + Full Tunnel switch
+    val routeDescription = when {
+        selectedProfile?.protocol == ProtocolType.MTPROTO ->
+            if (s.isFa) "Proxy Only (فقط تلگرام)" else "Proxy Only (Telegram only)"
+        fullTunnelEnabled && splitTunnelMode == SplitTunnelMode.DISABLED ->
+            if (s.isFa) "Full Tunnel (همه ترافیک)" else "Full Tunnel (All traffic)"
+        splitTunnelMode == SplitTunnelMode.ALLOW_ONLY_SELECTED ->
+            if (s.isFa) "Split Tunnel (فقط برنامه‌های منتخب)" else "Split Tunnel (Selected apps)"
+        splitTunnelMode == SplitTunnelMode.BYPASS_SELECTED ->
+            if (s.isFa) "Split Tunnel (دورزدن برنامه‌های منتخب)" else "Split Tunnel (Bypass selected)"
+        selectedProfile?.protocol == ProtocolType.SOCKS5 || selectedProfile?.protocol == ProtocolType.HTTP_PROXY ->
+            if (s.isFa) "Proxy / LAN Bypass" else "Proxy / LAN Bypass"
+        else ->
+            if (s.isFa) "Split / LAN Bypass" else "Split / LAN Bypass"
+    }
+
+    // Strictly non-scrolling single-page Column leaving safe clearance for floating tab bar (94.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 94.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        // 1. Compact Header Bar with Iran VPN Mark, Name & Clickable Author Link
+        val uriHandler = LocalUriHandler.current
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Image(
+                    painter = painterResource(id = R.drawable.iran_vpn_mark),
+                    contentDescription = s.appName,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                )
+                Spacer(Modifier.width(10.dp))
+                Column {
+                    Text(
+                        text = if (s.isFa) "ایران وی‌پی‌ان · Iran VPN" else "Iran VPN",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "Created by Amirali Jebelli",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        textDecoration = TextDecoration.Underline,
+                        color = GlassBlueConnecting,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.clickable {
+                            runCatching { uriHandler.openUri("https://github.com/amraliiu88") }
+                        }
+                    )
+                }
+            }
+            if (stats.networkLabel.isNotBlank()) {
+                LiquidGlassSurface(shape = RoundedCornerShape(50), elevated = false) {
+                    Text(
+                        text = stats.networkLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+        }
+
+        // 2. Centered Flexible Connect Orb
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.size(182.dp)) {
+                    if (!glassCfg.matteLowPowerMode) {
+                        Box(
+                            modifier = Modifier
+                                .size(176.dp)
+                                .scale(pulseScale)
+                                .clip(CircleShape)
+                                .background(
+                                    Brush.radialGradient(
+                                        listOf(statusColor.copy(alpha = 0.28f), statusColor.copy(alpha = 0.06f), Color.Transparent)
+                                    )
+                                )
+                                .border(1.2.dp, statusColor.copy(alpha = 0.35f), CircleShape)
+                        )
+                    }
+                    LiquidGlassSurface(
+                        shape = CircleShape,
+                        tint = statusColor,
+                        modifier = Modifier
+                            .size(142.dp)
+                            .liquidPressBounce()
+                            .clickable(onClick = onToggleConnect)
+                    ) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Icon(
+                                    imageVector = Icons.Rounded.PowerSettingsNew,
+                                    contentDescription = statusText,
+                                    tint = statusColor,
+                                    modifier = Modifier.size(48.dp)
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = when (phase) {
+                                        TunnelPhase.CONNECTED, TunnelPhase.KILL_SWITCH_HOLD -> s.disconnect
+                                        TunnelPhase.CONNECTING, TunnelPhase.RECONNECTING, TunnelPhase.FAILOVER_SWITCHING -> s.connecting
+                                        else -> s.connect
+                                    },
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = statusColor
+                                )
+                            }
+                        }
+                    }
+                }
+                if (!stats.lastError.isNullOrBlank()) {
+                    Text(
+                        text = stats.lastError.orEmpty(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (phase == TunnelPhase.KILL_SWITCH_HOLD) AmberWarn else CrimsonError,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 8.dp)
+                    )
+                }
+            }
+        }
+
+        // 3. Compact Bottom Telemetry Cluster (Full Tunnel Switch + Active Config + Stats + Sparkline)
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            // Full Tunnel Switch directly on Home (ON by default)
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surface
+            ) {
+                Row(
+                    modifier = Modifier
+                        .border(
+                            0.75.dp,
+                            if (fullTunnelEnabled) GlassGreenConnected.copy(alpha = 0.4f) else AmberWarn.copy(alpha = 0.4f),
+                            RoundedCornerShape(16.dp)
+                        )
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                        Icon(
+                            imageVector = Icons.Rounded.Route,
+                            contentDescription = null,
+                            tint = if (fullTunnelEnabled && selectedProfile?.protocol != ProtocolType.MTPROTO) GlassGreenConnected else AmberWarn,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Column {
+                            Text(
+                                text = "Full Tunnel",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = routeDescription,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (fullTunnelEnabled && selectedProfile?.protocol != ProtocolType.MTPROTO)
+                                    GlassGreenConnected else AmberWarn,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    Switch(
+                        checked = fullTunnelEnabled && selectedProfile?.protocol != ProtocolType.MTPROTO,
+                        enabled = selectedProfile?.protocol != ProtocolType.MTPROTO,
+                        onCheckedChange = onToggleFullTunnel,
+                        colors = SwitchDefaults.colors(checkedTrackColor = GlassGreenConnected)
+                    )
+                }
+            }
+
+            // Active Config Switcher + Exit IP + Ping compact card
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .clickable {
+                        if (profiles.isNotEmpty()) showQuickPicker = true else onOpenProfiles()
+                    },
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surface
+            ) {
+                Column(
+                    modifier = Modifier
+                        .border(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            if (selectedProfile != null) {
+                                ProtocolIcon(selectedProfile.protocol, size = 32.dp)
+                                Spacer(Modifier.width(8.dp))
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = selectedProfile?.name ?: s.noProfileSelected,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = selectedProfile?.protocol?.shortBadge ?: (if (s.isFa) "لمس برای انتخاب سرور" else "Tap to choose server"),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                        Icon(Icons.Rounded.ExpandMore, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.Public, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = if (phase == TunnelPhase.CONNECTED) (stats.exitIp ?: "—") else "—",
+                                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.Speed, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(4.dp))
+                            val pingColor = when {
+                                activeFailed -> CrimsonError
+                                activeLatencyMs != null && activeLatencyMs < 180 -> GlassGreenConnected
+                                activeLatencyMs != null && activeLatencyMs < 350 -> AmberWarn
+                                activeLatencyMs != null -> CrimsonError
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                            Text(
+                                text = when {
+                                    activeFailed -> if (s.isFa) "ناموفق" else "Failed"
+                                    activeLatencyMs != null && activeLatencyType != LatencyProbeType.NONE -> "${activeLatencyMs}ms (${activeLatencyType.label})"
+                                    activeLatencyMs != null -> "${activeLatencyMs}ms"
+                                    else -> "—"
+                                },
+                                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                color = pingColor,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Live Speed + Volume + Duration + Minimal Sparkline (+ optional Quota Bar)
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surface
+            ) {
+                Column(
+                    modifier = Modifier
+                        .border(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Rounded.ArrowDownward, null, tint = GlassGreenConnected, modifier = Modifier.size(13.dp))
+                                Spacer(Modifier.width(3.dp))
+                                Text(s.download, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Text(
+                                text = formatRate(stats.rxBytesPerSec),
+                                style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = formatBytes(stats.rxBytes),
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Rounded.Timer, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(13.dp))
+                                Spacer(Modifier.width(3.dp))
+                                Text(s.duration, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Text(
+                                text = formatDuration(elapsedSec),
+                                style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = formatBytes(stats.rxBytes + stats.txBytes),
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Column(horizontalAlignment = Alignment.End) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Rounded.ArrowUpward, null, tint = GlassBlueConnecting, modifier = Modifier.size(13.dp))
+                                Spacer(Modifier.width(3.dp))
+                                Text(s.upload, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Text(
+                                text = formatRate(stats.txBytesPerSec),
+                                style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = formatBytes(stats.txBytes),
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    ThroughputSparkline(
+                        rxHistory = stats.rxHistory,
+                        txHistory = stats.txHistory,
+                        downloadColor = GlassGreenConnected,
+                        uploadColor = GlassBlueConnecting,
+                        modifier = Modifier.height(34.dp)
+                    )
+                    if (selectedProfile?.quota?.enabled == true && selectedProfile.quota.limitBytes > 0L) {
+                        val q = selectedProfile.quota
+                        Spacer(Modifier.height(6.dp))
+                        LinearProgressIndicator(
+                            progress = { q.usageFraction },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(4.dp)
+                                .clip(RoundedCornerShape(2.dp)),
+                            color = when {
+                                q.isExhausted -> CrimsonError
+                                q.isNearLimit -> AmberWarn
+                                else -> GlassBlueConnecting
+                            }
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "${if (s.isFa) "مصرف محلی:" else "Local:"} ${formatBytes(q.usedTotalBytes)}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = "${if (s.isFa) "باقی‌مانده:" else "Left:"} ${formatBytes(q.remainingBytes)}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                color = if (q.isExhausted) CrimsonError else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showQuickPicker) {
+        AlertDialog(
+            onDismissRequest = { showQuickPicker = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text(if (s.isFa) "انتخاب سریع سرور" else "Quick Server Switch") },
+            text = {
+                LazyColumn(modifier = Modifier.heightIn(max = 360.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(profiles.sortedWith(compareByDescending<VpnProfile> { it.isFavorite }.thenBy { it.lastLatencyMs ?: Long.MAX_VALUE }), key = { it.id }) { p ->
+                        val isSel = p.id == selectedProfile?.id
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (isSel) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
+                                .clickable {
+                                    onSelectProfile(p.id)
+                                    showQuickPicker = false
+                                }
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                if (isSel) {
+                                    Icon(Icons.Rounded.CheckCircle, null, tint = GlassGreenConnected, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                }
+                                Column {
+                                    Text(p.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(p.protocol.shortBadge, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                            Text(
+                                text = when {
+                                    p.lastTestFailed && p.lastLatencyMs == null -> if (s.isFa) "ناموفق" else "Fail"
+                                    p.lastLatencyMs != null -> "${p.lastLatencyMs}ms"
+                                    else -> "—"
+                                },
+                                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                color = if (p.lastLatencyMs != null) GlassGreenConnected else if (p.lastTestFailed) CrimsonError else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                OutlinedButton(onClick = { showQuickPicker = false }) { Text(s.cancel) }
+            }
+        )
+    }
+}
+
+@Composable
+fun ProtocolBadge(label: String, level: SupportLevel) {
+    val bg = when (level) {
+        SupportLevel.FULL -> GlassGreenConnected.copy(alpha = 0.16f)
+        SupportLevel.PARTIAL -> AmberWarn.copy(alpha = 0.16f)
+        SupportLevel.LIMITED_OS, SupportLevel.LEGACY_UNSUPPORTED -> CrimsonError.copy(alpha = 0.16f)
+    }
+    val fg = when (level) {
+        SupportLevel.FULL -> GlassGreenConnected
+        SupportLevel.PARTIAL -> AmberWarn
+        SupportLevel.LIMITED_OS, SupportLevel.LEGACY_UNSUPPORTED -> CrimsonError
+    }
+    Surface(shape = RoundedCornerShape(8.dp), color = bg) {
+        Text(
+            text = label,
+            color = fg,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+        )
+    }
+}
+
+fun formatBytes(bytes: Long): String {
+    if (bytes < 1024) return "$bytes B"
+    val kb = bytes / 1024.0
+    if (kb < 1024) return String.format(Locale.US, "%.1f KB", kb)
+    val mb = kb / 1024.0
+    if (mb < 1024) return String.format(Locale.US, "%.2f MB", mb)
+    return String.format(Locale.US, "%.2f GB", mb / 1024.0)
+}
+
+fun formatRate(bytesPerSec: Long): String = "${formatBytes(bytesPerSec)}/s"
+
+fun formatDuration(seconds: Long): String {
+    val h = seconds / 3600
+    val m = (seconds % 3600) / 60
+    val sec = seconds % 60
+    return String.format(Locale.US, "%02d:%02d:%02d", h, m, sec)
+}
