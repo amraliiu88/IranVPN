@@ -53,17 +53,23 @@ public sealed class DependencyManager
 
         // 1. sing-box
         var sb = AppPaths.SingBoxBinaryPath;
-        list.Add(File.Exists(sb)
-            ? new("sing-box", "OK", $"v{AppMeta.SingBoxVersion} (bundled)", sb)
-            : new("sing-box", "MISSING", "Bundled sing-box binary not found", sb));
+        if (!File.Exists(sb))
+            list.Add(new("sing-box", "MISSING", "Bundled sing-box binary not found", sb));
+        else if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows) && !MatchesOsArch(sb, out var sbArch, allowEmulatedX64OnArm64: false))
+            list.Add(new("sing-box", "MISSING", $"Architecture mismatch: binary is {sbArch}, OS is {RuntimeInformation.OSArchitecture}", sb));
+        else
+            list.Add(new("sing-box", "OK", $"v{AppMeta.SingBoxVersion} ({(RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? ReadPeArch(sb) : RuntimeInformation.OSArchitecture.ToString())})", sb));
 
         // 2. Xray-core
         var xr = FindXrayBinary();
-        list.Add(xr != null
-            ? new("Xray-core", "OK", $"v{AppMeta.XrayVersion}", xr)
-            : new("Xray-core", "WARN", "Optional fallback engine not present", "VLESS/VMess/REALITY run via sing-box 1.14.11"));
+        if (xr == null)
+            list.Add(new("Xray-core", "WARN", "Optional fallback engine not present", "VLESS/VMess/REALITY run via sing-box 1.14.11"));
+        else if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows) && !MatchesOsArch(xr, out var xrArch, allowEmulatedX64OnArm64: false))
+            list.Add(new("Xray-core", "WARN", $"Architecture mismatch: binary is {xrArch}, OS is {RuntimeInformation.OSArchitecture}", xr));
+        else
+            list.Add(new("Xray-core", "OK", $"v{AppMeta.XrayVersion} ({(RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? ReadPeArch(xr) : RuntimeInformation.OSArchitecture.ToString())})", xr));
 
-        // 3. OpenVPN binary + OpenSSL DLL check on Windows
+        // 3. OpenVPN binary + OpenSSL DLL + PE arch check on Windows
         var ovpn = OpenVpnEngine.FindBinary();
         if (ovpn == null)
         {
@@ -79,10 +85,14 @@ public sealed class DependencyManager
             var binDir = Path.GetDirectoryName(ovpn)!;
             var hasCrypto = Directory.EnumerateFiles(binDir, "libcrypto-*.dll").Any();
             var hasSsl = Directory.EnumerateFiles(binDir, "libssl-*.dll").Any();
-            var detail = (hasCrypto && hasSsl)
-                ? $"v{AppMeta.OpenVpnVersion} (binary + OpenSSL DLLs OK)"
-                : "openvpn.exe found but libcrypto/libssl DLL missing";
-            list.Add(new("OpenVPN", (hasCrypto && hasSsl) ? "OK" : "WARN", detail, ovpn));
+            var archOk = MatchesOsArch(ovpn, out var ovpnArch, allowEmulatedX64OnArm64: false);
+            var status = (!archOk || !hasCrypto || !hasSsl) ? "WARN" : "OK";
+            var detail = !archOk
+                ? $"Architecture mismatch: openvpn.exe is {ovpnArch}, OS is {RuntimeInformation.OSArchitecture} — re-run v1.0.4 installer!"
+                : (hasCrypto && hasSsl)
+                    ? $"v{AppMeta.OpenVpnVersion} ({ovpnArch}, OpenSSL DLLs OK)"
+                    : "openvpn.exe found but libcrypto/libssl DLL missing";
+            list.Add(new("OpenVPN", status, detail, ovpn));
         }
         else
         {
@@ -115,9 +125,11 @@ public sealed class DependencyManager
         else if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
         {
             var script = Path.Combine(Path.GetDirectoryName(oc)!, "vpnc-script-win.js");
-            list.Add(File.Exists(script)
-                ? new("Cisco OpenConnect", "OK", "openconnect.exe + vpnc-script-win.js OK", oc)
-                : new("Cisco OpenConnect", "WARN", "vpnc-script-win.js missing beside openconnect.exe", oc));
+            var ocArchOk = MatchesOsArch(oc, out var ocArch, allowEmulatedX64OnArm64: true);
+            var emu = (RuntimeInformation.OSArchitecture == Architecture.Arm64 && ocArch == "x64") ? " (x64 emulated)" : "";
+            list.Add((File.Exists(script) && ocArchOk)
+                ? new("Cisco OpenConnect", "OK", $"v{AppMeta.OpenConnectVersion} ({ocArch}{emu}) + vpnc-script-win.js OK", oc)
+                : new("Cisco OpenConnect", "WARN", !ocArchOk ? $"Arch mismatch: {ocArch} vs OS {RuntimeInformation.OSArchitecture}" : "vpnc-script-win.js missing beside openconnect.exe", oc));
         }
         else
         {
@@ -230,13 +242,54 @@ public sealed class DependencyManager
                 version = AppMeta.Version,
                 timestampUtc = DateTime.UtcNow.ToString("O"),
                 os = RuntimeInformation.OSDescription,
-                arch = RuntimeInformation.ProcessArchitecture.ToString(),
+                osArch = RuntimeInformation.OSArchitecture.ToString(),
+                processArch = RuntimeInformation.ProcessArchitecture.ToString(),
                 items = InspectAll()
             };
             var path = Path.Combine(AppPaths.DataDir, "dependency-status.json");
             File.WriteAllText(path, JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }), Encoding.UTF8);
         }
         catch { }
+    }
+
+    public static string ReadPeArch(string filePath)
+    {
+        try
+        {
+            using var fs = File.OpenRead(filePath);
+            using var br = new BinaryReader(fs);
+            if (fs.Length < 64 || br.ReadUInt16() != 0x5A4D) return "unknown"; // MZ
+            fs.Seek(0x3C, SeekOrigin.Begin);
+            var peOff = br.ReadInt32();
+            if (peOff <= 0 || peOff + 6 > fs.Length) return "unknown";
+            fs.Seek(peOff, SeekOrigin.Begin);
+            if (br.ReadUInt32() != 0x00004550) return "unknown"; // PE\0\0
+            var machine = br.ReadUInt16();
+            return machine switch
+            {
+                0x8664 => "x64",
+                0x014C => "x86",
+                0xAA64 => "arm64",
+                _ => $"0x{machine:X4}"
+            };
+        }
+        catch { return "unknown"; }
+    }
+
+    public static bool MatchesOsArch(string filePath, out string peArch, bool allowEmulatedX64OnArm64)
+    {
+        peArch = ReadPeArch(filePath);
+        if (peArch == "unknown") return true;
+        var expected = RuntimeInformation.OSArchitecture switch
+        {
+            Architecture.X64 => "x64",
+            Architecture.Arm64 => "arm64",
+            Architecture.X86 => "x86",
+            _ => peArch
+        };
+        if (peArch == expected) return true;
+        if (allowEmulatedX64OnArm64 && expected == "arm64" && peArch == "x64") return true;
+        return false;
     }
 
     public static async Task<(bool ok, string message)> RepairDependenciesAsync()
@@ -255,8 +308,15 @@ public sealed class DependencyManager
         var dcoInf = Path.Combine(AppPaths.CoreDir, "openvpn", "ovpn-dco", dcoFolder, "ovpn-dco.inf");
         var tapctl = FindTapCtlBinary() ?? "";
         var logPath = Path.Combine(AppPaths.DataDir, "driver-repair.log");
-        var pnputil = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "System32", "pnputil.exe");
+        var winDir = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+        var sysNativePnp = Path.Combine(winDir, "Sysnative", "pnputil.exe");
+        var pnputil = (Environment.Is64BitOperatingSystem && !Environment.Is64BitProcess && File.Exists(sysNativePnp))
+            ? sysNativePnp
+            : Path.Combine(winDir, "System32", "pnputil.exe");
         if (!File.Exists(pnputil)) pnputil = "pnputil.exe";
+        var psExe = (Environment.Is64BitOperatingSystem && !Environment.Is64BitProcess && File.Exists(Path.Combine(winDir, "Sysnative", "WindowsPowerShell", "v1.0", "powershell.exe")))
+            ? Path.Combine(winDir, "Sysnative", "WindowsPowerShell", "v1.0", "powershell.exe")
+            : "powershell.exe";
 
         if (!File.Exists(tapInf) && !File.Exists(dcoInf))
             return (false, "Bundled TAP-Windows6/ovpn-dco driver files are missing. Re-run IranVPN-Windows-Setup.exe.");
@@ -264,7 +324,7 @@ public sealed class DependencyManager
         var script = new StringBuilder();
         script.AppendLine("$ErrorActionPreference = 'Continue'");
         script.AppendLine($"$log = {OsVpnEngine.PsQuote(logPath)}");
-        script.AppendLine("'Iran VPN Driver Repair' | Out-File -FilePath $log -Encoding UTF8");
+        script.AppendLine($"'Iran VPN Driver Repair (OSArch={RuntimeInformation.OSArchitecture}, ProcArch={RuntimeInformation.ProcessArchitecture})' | Out-File -FilePath $log -Encoding UTF8");
         if (File.Exists(tapInf))
             script.AppendLine($"& {OsVpnEngine.PsQuote(pnputil)} /add-driver {OsVpnEngine.PsQuote(tapInf)} /install *>> $log");
         if (File.Exists(dcoInf))
@@ -290,7 +350,7 @@ public sealed class DependencyManager
         var encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(script.ToString()));
         try
         {
-            var psi = new ProcessStartInfo("powershell.exe", $"-NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand {encoded}")
+            var psi = new ProcessStartInfo(psExe, $"-NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand {encoded}")
             {
                 UseShellExecute = !Environment.IsPrivilegedProcess,
                 CreateNoWindow = Environment.IsPrivilegedProcess,

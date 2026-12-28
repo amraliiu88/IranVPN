@@ -39,64 +39,71 @@ SetCompressorDictSize 32
 !insertmacro MUI_LANGUAGE "English"
 
 Function .onInit
-  StrCpy $1 0
-  StrCpy $2 0
-  ${If} ${RunningX64}
+  StrCpy $R0 "x86"
+  ${If} ${IsNativeARM64}
+    StrCpy $R0 "arm64"
+    SetRegView 64
+    StrCpy $INSTDIR "$PROGRAMFILES64\${APP_DIR}"
+  ${ElseIf} ${IsNativeAMD64}
+    StrCpy $R0 "x64"
+    SetRegView 64
+    StrCpy $INSTDIR "$PROGRAMFILES64\${APP_DIR}"
+  ${ElseIf} ${RunningX64}
+    StrCpy $R0 "x64"
     SetRegView 64
     StrCpy $INSTDIR "$PROGRAMFILES64\${APP_DIR}"
   ${Else}
-    System::Call 'kernel32::GetCurrentProcess() p.r0'
-    System::Call 'kernel32::IsWow64Process2(p r0, *i 0 r1, *i 0 r2) i.r3'
-    IntOp $2 $2 & 0xFFFF
-    ${If} $3 != 0
-    ${AndIf} $2 == 0xAA64
-      SetRegView 64
-      StrCpy $INSTDIR "$PROGRAMFILES64\${APP_DIR}"
-    ${Else}
-      StrCpy $INSTDIR "$PROGRAMFILES\${APP_DIR}"
-    ${EndIf}
+    StrCpy $INSTDIR "$PROGRAMFILES\${APP_DIR}"
   ${EndIf}
 FunctionEnd
 
 Section "Install ${APP_NAME}" SecMain
   SectionIn RO
 
-  ; Detect true native CPU architecture: ARM64 (0xAA64), x64 (0x8664), or x86
+  ; Multi-layer true OS native architecture detection (never confuses 32-bit NSIS process with OS!)
   StrCpy $R0 "x86"
-  StrCpy $1 0
-  StrCpy $2 0
-  System::Call 'kernel32::GetCurrentProcess() p.r0'
-  System::Call 'kernel32::IsWow64Process2(p r0, *i 0 r1, *i 0 r2) i.r3'
-  IntOp $2 $2 & 0xFFFF
-  ${If} $3 != 0
-    ${If} $2 == 0xAA64
-      StrCpy $R0 "arm64"
-    ${ElseIf} $2 == 0x8664
-      StrCpy $R0 "x64"
-    ${EndIf}
+  ${GetNativeMachineArchitecture} $R9
+  ReadEnvStr $R1 "PROCESSOR_ARCHITEW6432"
+  SetRegView 64
+  ReadRegStr $R2 HKLM "SYSTEM\CurrentControlSet\Control\Session Manager\Environment" "PROCESSOR_ARCHITECTURE"
+
+  ${If} ${IsNativeARM64}
+    StrCpy $R0 "arm64"
+  ${ElseIf} ${IsNativeAMD64}
+    StrCpy $R0 "x64"
+  ${ElseIf} $R1 == "ARM64"
+    StrCpy $R0 "arm64"
+  ${ElseIf} $R1 == "AMD64"
+    StrCpy $R0 "x64"
+  ${ElseIf} $R2 == "ARM64"
+    StrCpy $R0 "arm64"
+  ${ElseIf} $R2 == "AMD64"
+    StrCpy $R0 "x64"
   ${ElseIf} ${RunningX64}
     StrCpy $R0 "x64"
   ${EndIf}
 
-  DetailPrint "Detected Windows architecture: $R0"
+  ; If upgrading from a pre-v1.0.4 install that mistakenly placed x86 binaries, remove stale core\ (keep data\ intact!)
+  DetailPrint "Detected TRUE OS architecture: $R0 (nativeMachine=$R9, envWow64=$R1, regArch=$R2)"
 
   ; Stop running instance cleanly before updating binaries (user data\ is preserved!)
   nsExec::Exec 'taskkill /IM ${APP_EXE} /F'
+  RMDir /r "$INSTDIR\core"
 
   SetOutPath "$INSTDIR"
   File "${ICON_FILE}"
 
-  ; Install complete offline bundle: Avalonia GUI + sing-box 1.14.11 + Xray 26.12.22
-  ; + OpenVPN 2.7.10 (exe + OpenSSL 3.6.5 DLLs + legacy.dll + tapctl + ovpn-dco 2.8.15.0 + TAP-Windows6 9.27.0)
+  ; Install complete offline bundle matching TRUE OS architecture:
+  ; Avalonia GUI + sing-box 1.14.11 + Xray 26.12.22 + OpenVPN 2.7.10 (+ OpenSSL 3.6.5 + legacy.dll + tapctl + ovpn-dco 2.8.15.0 + TAP-Windows6 9.27.0)
   ; + OpenConnect v9.12 (+ GnuTLS/wintun/vpnc-script-win.js)
   ${If} $R0 == "arm64"
-    DetailPrint "Installing native ARM64 build + all offline engines & signed drivers..."
+    DetailPrint "Installing native ARM64 build + ARM64 engines & signed drivers..."
     File /r "${STAGE_ARM64}\*.*"
   ${ElseIf} $R0 == "x64"
-    DetailPrint "Installing native x64 build + all offline engines & signed drivers..."
+    DetailPrint "Installing native x64 build + x64 engines & signed drivers..."
     File /r "${STAGE_X64}\*.*"
   ${Else}
-    DetailPrint "Installing native x86 (32-bit) build + all offline engines & signed drivers..."
+    DetailPrint "Installing native x86 (32-bit) build + x86 engines & signed drivers..."
     File /r "${STAGE_X86}\*.*"
   ${EndIf}
 
@@ -116,7 +123,11 @@ Section "Install ${APP_NAME}" SecMain
     StrCpy $R6 "Win11"
   ${EndIf}
 
-  ; Install official Microsoft-signed drivers directly via pnputil.exe (NO msiexec 1603!)
+  ; Save arch evidence before reusing $R1/$R2
+  Push $R1
+  Push $R2
+
+  ; Install official Microsoft-signed drivers directly via pnputil.exe (matching TRUE OS arch!)
   ${If} $R0 == "x64"
   ${OrIf} $R0 == "arm64"
     ${DisableX64FSRedirection}
@@ -128,14 +139,14 @@ Section "Install ${APP_NAME}" SecMain
   StrCpy $R2 "no"
 
   ${If} ${FileExists} "$INSTDIR\core\openvpn\tap-windows6\OemVista.inf"
-    DetailPrint "Adding signed TAP-Windows6 9.27.0 driver via pnputil..."
+    DetailPrint "Adding signed TAP-Windows6 9.27.0 ($R0) driver via pnputil..."
     nsExec::ExecToLog '"$WINDIR\System32\pnputil.exe" /add-driver "$INSTDIR\core\openvpn\tap-windows6\OemVista.inf" /install'
     Pop $R1
     DetailPrint "TAP-Windows6 pnputil exit code: $R1"
   ${EndIf}
 
   ${If} ${FileExists} "$INSTDIR\core\openvpn\ovpn-dco\$R6\ovpn-dco.inf"
-    DetailPrint "Adding signed ovpn-dco 2.8.15.0 ($R6) driver via pnputil..."
+    DetailPrint "Adding signed ovpn-dco 2.8.15.0 ($R0/$R6) driver via pnputil..."
     nsExec::ExecToLog '"$WINDIR\System32\pnputil.exe" /add-driver "$INSTDIR\core\openvpn\ovpn-dco\$R6\ovpn-dco.inf" /install'
     Pop $R7
     DetailPrint "ovpn-dco pnputil exit code: $R7"
@@ -171,7 +182,7 @@ Section "Install ${APP_NAME}" SecMain
 
   try_devcon:
   IfFileExists "$INSTDIR\core\openvpn\tap-windows6\devcon.exe" 0 tap_done
-  DetailPrint "Creating TAP-Windows6 adapter via official devcon.exe..."
+  DetailPrint "Creating TAP-Windows6 adapter via official $R0 devcon.exe..."
   nsExec::ExecToLog '"$INSTDIR\core\openvpn\tap-windows6\devcon.exe" install "$INSTDIR\core\openvpn\tap-windows6\OemVista.inf" tap0901'
   Pop $R8
   DetailPrint "devcon exit code: $R8"
@@ -185,10 +196,15 @@ Section "Install ${APP_NAME}" SecMain
     ${EnableX64FSRedirection}
   ${EndIf}
 
+  ; Restore saved arch strings for report
+  Pop $3 ; regArch
+  Pop $4 ; envWow64
+
   ; Write honest installation diagnostic report inside data\install-report.txt
   FileOpen $9 "$INSTDIR\data\install-report.txt" w
   FileWrite $9 "Iran VPN v${APP_VER} Install Report$\r$\n"
-  FileWrite $9 "Arch: $R0 | Windows Build: $R5 ($R6)$\r$\n"
+  FileWrite $9 "True OS Arch Selected: $R0 (nativeMachine=$R9, envWow64=$4, regArch=$3)$\r$\n"
+  FileWrite $9 "Windows Build: $R5 ($R6)$\r$\n"
   FileWrite $9 "InstallDir: $INSTDIR$\r$\n"
   FileWrite $9 "Bundled OpenVPN exe: $R4$\r$\n"
   FileWrite $9 "TAP-Windows6 9.27.0 pnputil exit code: $R1$\r$\n"
@@ -198,7 +214,7 @@ Section "Install ${APP_NAME}" SecMain
   FileClose $9
 
   ${If} $R2 == "no"
-    MessageBox MB_OK|MB_ICONEXCLAMATION "Iran VPN installed all engine binaries (sing-box, Xray, OpenVPN, OpenConnect), but could not create a TAP-Windows6 adapter (pnputil TAP=$R1, DCO=$R7, devcon=$R8).$\r$\n$\r$\nSee: $INSTDIR\data\install-report.txt$\r$\nYou can retry anytime via Settings -> Repair Dependencies."
+    MessageBox MB_OK|MB_ICONEXCLAMATION "Iran VPN installed all $R0 engine binaries (sing-box, Xray, OpenVPN, OpenConnect), but could not create a TAP-Windows6 adapter (pnputil TAP=$R1, DCO=$R7, devcon=$R8).$\r$\n$\r$\nSee: $INSTDIR\data\install-report.txt$\r$\nYou can retry anytime via Settings -> Repair Dependencies."
   ${EndIf}
 
   ; Start Menu & Desktop shortcuts (pinnable to Taskbar & Start Menu)

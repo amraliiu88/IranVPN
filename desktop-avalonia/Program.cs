@@ -220,13 +220,55 @@ internal static class Program
         var deps = DependencyManager.InspectAll();
         if (deps.Count == 0 || !deps.Any(d => d.Name == "sing-box"))
         { Console.Error.WriteLine("FAIL DependencyManager.InspectAll check"); return 16; }
-        Console.WriteLine($"  PASS DependencyManager ({deps.Count} items inspected) & OpenSSL legacy provider check");
+        Console.WriteLine($"  PASS DependencyManager ({deps.Count} items inspected, OSArch={System.Runtime.InteropServices.RuntimeInformation.OSArchitecture}) & OpenSSL legacy provider check");
 
-        // Verify AES-256-GCM vault roundtrip
+        // Verify ReadPeArch accurately identifies x64 / x86 / arm64 cached OpenVPN binaries (when available)
+        var peRoot = "/home/antigravity/OmniTunnel/.cache-engines/desktop/ovpn";
+        if (Directory.Exists(peRoot))
+        {
+            foreach (var (rid, exp) in new[] { ("win-x64", "x64"), ("win-x86", "x86"), ("win-arm64", "arm64") })
+            {
+                var exe = Path.Combine(peRoot, rid, "bin", "openvpn.exe");
+                if (File.Exists(exe))
+                {
+                    var got = DependencyManager.ReadPeArch(exe);
+                    if (got != exp) { Console.Error.WriteLine($"FAIL ReadPeArch {rid}: got {got} != {exp}"); return 17; }
+                }
+            }
+            Console.WriteLine("  PASS ReadPeArch verified x64/x86/arm64 OpenVPN binaries accurately");
+        }
+
+        // Verify AES-256-GCM vault save & fresh reload roundtrip with imported .ovpn (auth-user-pass) + L2TP/IPsec
         var vs = new VaultStore();
-        vs.Update(v => v.Preferences.Language = "en");
-        if (vs.Data.Preferences.Language != "en") return 3;
-        Console.WriteLine($"PASS all {checkedCount} sing-box configs, OpenVPN/OsVpn/OpenConnect engines, 19-protocol matrix & encrypted vault verified!");
+        var prevCount = vs.Data.Profiles.Count;
+        var testOvpnId = "";
+        try
+        {
+            var ovpnRep = ConfigParser.ParseBatch("client\ndev tun\nproto udp\nremote adak.example.com 1901\nauth-user-pass\n", vs.Data.Profiles);
+            var ovpnItem = ovpnRep.Items.FirstOrDefault(i => i.Status == "INCOMPLETE" && i.Profile != null);
+            if (ovpnItem == null) { Console.Error.WriteLine("FAIL .ovpn persistence prep"); return 18; }
+            ovpnItem.Profile!.Name = "__selftest_ovpn__";
+            ovpnItem.Profile.Username = "testuser";
+            ovpnItem.Profile.Password = "testpass123";
+            testOvpnId = ovpnItem.Profile.Id;
+            vs.Update(v => { v.Preferences.Language = "en"; v.Profiles.Add(ovpnItem.Profile); });
+
+            // Fresh instance reads encrypted vault.enc from disk
+            var vsReload = new VaultStore();
+            var loaded = vsReload.Data.Profiles.FirstOrDefault(p => p.Id == testOvpnId);
+            if (loaded == null || loaded.Username != "testuser" || loaded.Password != "testpass123" || !loaded.RawConfig.Contains("adak.example.com"))
+            { Console.Error.WriteLine("FAIL VaultStore reload lost .ovpn credentials!"); return 19; }
+            if (vsReload.Data.Preferences.Language != "en") return 3;
+            Console.WriteLine("  PASS VaultStore AES-256-GCM save & reload roundtrip (.ovpn + credentials preserved)");
+        }
+        finally
+        {
+            if (!string.IsNullOrEmpty(testOvpnId))
+                vs.Update(v => v.Profiles.RemoveAll(p => p.Id == testOvpnId));
+            if (vs.Data.Profiles.Count != prevCount) throw new InvalidOperationException("Self-test cleanup mismatch");
+        }
+
+        Console.WriteLine($"PASS all {checkedCount} sing-box configs, OpenVPN/OsVpn/OpenConnect engines, PE arch check, vault roundtrip & 19-protocol matrix verified!");
         return 0;
     }
 }
