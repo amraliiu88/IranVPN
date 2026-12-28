@@ -89,16 +89,16 @@ public sealed class DependencyManager
             list.Add(new("OpenVPN", "OK", "System binary available", ovpn));
         }
 
-        // 4. OpenVPN virtual driver (Windows TAP-Windows6 / ovpn-dco)
+        // 4. OpenVPN virtual driver (Windows TAP-Windows6 9.27.0 / ovpn-dco 2.8.15.0)
         if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
         {
             var (drvOk, drvDetail) = CheckWindowsTapDriver();
-            var msiPath = FindBundledOpenVpnMsi();
+            var tapInf = Path.Combine(AppPaths.CoreDir, "openvpn", "tap-windows6", "OemVista.inf");
             list.Add(new(
                 "OpenVPN Driver (TAP/DCO)",
                 drvOk ? "OK" : "MISSING",
                 drvDetail,
-                msiPath ?? "Bundled openvpn-setup.msi not found"));
+                File.Exists(tapInf) ? tapInf : "Bundled TAP-Windows6 driver not found"));
         }
 
         // 5. OpenConnect (Cisco AnyConnect)
@@ -248,35 +248,44 @@ public sealed class DependencyManager
                 : (false, "On Linux, install optional engines with:\nsudo apt install openvpn openconnect network-manager-l2tp network-manager-sstp network-manager-strongswan");
         }
 
-        var msi = FindBundledOpenVpnMsi();
-        if (msi == null)
-            return (false, "Bundled official OpenVPN MSI was not found at core\\installers\\openvpn-setup.msi. Re-run IranVPN-Windows-Setup.exe.");
-
-        var logPath = Path.Combine(AppPaths.DataDir, "openvpn-msi-repair.log");
+        var tapDir = Path.Combine(AppPaths.CoreDir, "openvpn", "tap-windows6");
+        var tapInf = Path.Combine(tapDir, "OemVista.inf");
+        var devcon = Path.Combine(tapDir, "devcon.exe");
+        var dcoFolder = Environment.OSVersion.Version.Build >= 22000 ? "Win11" : "Win10";
+        var dcoInf = Path.Combine(AppPaths.CoreDir, "openvpn", "ovpn-dco", dcoFolder, "ovpn-dco.inf");
         var tapctl = FindTapCtlBinary() ?? "";
-        var sysMsiExec = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "System32", "msiexec.exe");
-        if (!File.Exists(sysMsiExec)) sysMsiExec = "msiexec.exe";
+        var logPath = Path.Combine(AppPaths.DataDir, "driver-repair.log");
+        var pnputil = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "System32", "pnputil.exe");
+        if (!File.Exists(pnputil)) pnputil = "pnputil.exe";
+
+        if (!File.Exists(tapInf) && !File.Exists(dcoInf))
+            return (false, "Bundled TAP-Windows6/ovpn-dco driver files are missing. Re-run IranVPN-Windows-Setup.exe.");
 
         var script = new StringBuilder();
         script.AppendLine("$ErrorActionPreference = 'Continue'");
-        script.AppendLine($"$msi = {OsVpnEngine.PsQuote(msi)}");
         script.AppendLine($"$log = {OsVpnEngine.PsQuote(logPath)}");
-        script.AppendLine($"$mxe = {OsVpnEngine.PsQuote(sysMsiExec)}");
-        script.AppendLine("$p = Start-Process -FilePath $mxe -ArgumentList @('/i', ('\"' + $msi + '\"'), '/qn', '/norestart', 'AUTOSTART=no', 'ADDLOCAL=OpenVPN,Drivers,Drivers.TAPWindows6', '/l*v', ('\"' + $log + '\"')) -Wait -PassThru -WindowStyle Hidden");
-        script.AppendLine("$rc = $p.ExitCode");
-        script.AppendLine("if ($rc -ne 0 -and $rc -ne 3010) {");
-        script.AppendLine("  $p2 = Start-Process -FilePath $mxe -ArgumentList @('/i', ('\"' + $msi + '\"'), '/qn', '/norestart', 'AUTOSTART=no', '/l*v', ('\"' + $log + '\"')) -Wait -PassThru -WindowStyle Hidden");
-        script.AppendLine("  $rc = $p2.ExitCode");
-        script.AppendLine("}");
+        script.AppendLine("'Iran VPN Driver Repair' | Out-File -FilePath $log -Encoding UTF8");
+        if (File.Exists(tapInf))
+            script.AppendLine($"& {OsVpnEngine.PsQuote(pnputil)} /add-driver {OsVpnEngine.PsQuote(tapInf)} /install *>> $log");
+        if (File.Exists(dcoInf))
+            script.AppendLine($"& {OsVpnEngine.PsQuote(pnputil)} /add-driver {OsVpnEngine.PsQuote(dcoInf)} /install *>> $log");
         if (!string.IsNullOrEmpty(tapctl))
         {
             script.AppendLine($"$tc = {OsVpnEngine.PsQuote(tapctl)}");
-            script.AppendLine("if (Test-Path $tc) {");
-            script.AppendLine("  $list = & $tc list 2>&1 | Out-String");
-            script.AppendLine("  if ([string]::IsNullOrWhiteSpace($list)) { & $tc create --hwid tap0901 --name 'IranVPN TAP' | Out-Null }");
+            script.AppendLine("$list = & $tc list 2>&1 | Out-String");
+            script.AppendLine("if ([string]::IsNullOrWhiteSpace($list)) {");
+            script.AppendLine("  & $tc create --hwid 'root\\tap0901' --name 'IranVPN TAP' *>> $log");
+            script.AppendLine("  if ($LASTEXITCODE -ne 0) { & $tc create --hwid tap0901 --name 'IranVPN TAP' *>> $log }");
             script.AppendLine("}");
         }
-        script.AppendLine("exit $rc");
+        if (File.Exists(devcon) && File.Exists(tapInf))
+        {
+            script.AppendLine($"$tcList = if ({OsVpnEngine.PsQuote(tapctl)} -ne '' -and (Test-Path {OsVpnEngine.PsQuote(tapctl)})) {{ & {OsVpnEngine.PsQuote(tapctl)} list 2>&1 | Out-String }} else {{ '' }}");
+            script.AppendLine("if ([string]::IsNullOrWhiteSpace($tcList)) {");
+            script.AppendLine($"  & {OsVpnEngine.PsQuote(devcon)} install {OsVpnEngine.PsQuote(tapInf)} tap0901 *>> $log");
+            script.AppendLine("}");
+        }
+        script.AppendLine("exit 0");
 
         var encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(script.ToString()));
         try
@@ -288,25 +297,15 @@ public sealed class DependencyManager
                 WindowStyle = ProcessWindowStyle.Hidden
             };
             if (!Environment.IsPrivilegedProcess) psi.Verb = "runas";
-            using var proc = Process.Start(psi) ?? throw new InvalidOperationException("Failed to start elevated repair process.");
+            using var proc = Process.Start(psi) ?? throw new InvalidOperationException("Failed to start elevated driver repair.");
             await proc.WaitForExitAsync();
             WriteStatusReport();
-            if (proc.ExitCode is 0 or 3010)
-            {
-                var (drvOk, drvDetail) = CheckWindowsTapDriver();
-                return (true, proc.ExitCode == 3010
-                    ? $"OpenVPN repair succeeded (reboot recommended). Driver: {drvDetail}"
-                    : $"OpenVPN repair succeeded. Driver: {drvDetail}");
-            }
-
+            var (drvOk, drvDetail) = CheckWindowsTapDriver();
+            if (drvOk)
+                return (true, $"Driver repair succeeded. {drvDetail}");
             var tail = "";
-            try
-            {
-                if (File.Exists(logPath))
-                    tail = " | Log: " + string.Join(" ", File.ReadAllLines(logPath).Where(l => l.Contains("Error", StringComparison.OrdinalIgnoreCase)).TakeLast(3));
-            }
-            catch { }
-            return (false, $"OpenVPN MSI repair exited with code {proc.ExitCode}{tail}");
+            try { if (File.Exists(logPath)) tail = " | " + string.Join(" ", File.ReadAllLines(logPath).TakeLast(4)); } catch { }
+            return (false, $"Driver repair completed but no adapter detected yet. Check {logPath}{tail}");
         }
         catch (Exception ex)
         {

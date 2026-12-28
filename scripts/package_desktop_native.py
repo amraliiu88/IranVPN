@@ -73,6 +73,11 @@ def publish_all():
             ovpn_src = cache_desk / "ovpn" / rid
             if ovpn_src.exists():
                 shutil.copytree(ovpn_src, core_dir / "openvpn", dirs_exist_ok=True)
+            # Bundle official Microsoft-signed TAP-Windows6 9.27.0 driver + devcon.exe (NO msiexec 1603!)
+            tap_arch_map = {"win-x64": "amd64", "win-x86": "i386", "win-arm64": "arm64"}
+            tap_src = cache_desk / "tap6-raw" / "dist.win10" / tap_arch_map[rid]
+            if tap_src.exists():
+                shutil.copytree(tap_src, core_dir / "openvpn" / "tap-windows6", dirs_exist_ok=True)
             xray_src = cache_desk / "xray" / rid
             if xray_src.exists():
                 shutil.copytree(xray_src, core_dir / "xray", dirs_exist_ok=True)
@@ -81,12 +86,6 @@ def publish_all():
             oc_src = cache_desk / "openconnect" / oc_rid
             if oc_src.exists():
                 shutil.copytree(oc_src, core_dir / "openconnect", dirs_exist_ok=True)
-            # Keep official signed OpenVPN MSI inside core/installers/ for offline install & Repair Dependencies
-            msi_src = ovpn_msis.get(rid)
-            if msi_src and msi_src.exists():
-                inst_dir = core_dir / "installers"
-                inst_dir.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(msi_src, inst_dir / "openvpn-setup.msi")
 
         # Ensure clean writable data/ dir exists (no stale test vault)
         data_dir = dest / "data"
@@ -152,7 +151,7 @@ def build_linux_deb():
     installed_kb = sum(f.stat().st_size for f in opt.rglob("*") if f.is_file()) // 1024
     (debian / "control").write_text(
         "Package: iranvpn\n"
-        "Version: 1.0.3\n"
+        "Version: 1.0.4\n"
         "Section: net\n"
         "Priority: optional\n"
         "Architecture: amd64\n"
@@ -247,8 +246,8 @@ def build_macos_zip():
         '  <key>CFBundleName</key><string>Iran VPN</string>\n'
         '  <key>CFBundleDisplayName</key><string>Iran VPN</string>\n'
         '  <key>CFBundleIdentifier</key><string>org.omnitunnel.iranvpn</string>\n'
-        '  <key>CFBundleVersion</key><string>1.0.3</string>\n'
-        '  <key>CFBundleShortVersionString</key><string>1.0.3</string>\n'
+        '  <key>CFBundleVersion</key><string>1.0.4</string>\n'
+        '  <key>CFBundleShortVersionString</key><string>1.0.4</string>\n'
         '  <key>CFBundlePackageType</key><string>APPL</string>\n'
         '  <key>CFBundleExecutable</key><string>IranVPN</string>\n'
         '  <key>CFBundleIconFile</key><string>IranVPN.icns</string>\n'

@@ -10,7 +10,7 @@ Unicode True
 !define APP_NAME "Iran VPN"
 !define APP_DIR "IranVPN"
 !define APP_EXE "IranVPN.exe"
-!define APP_VER "1.0.3"
+!define APP_VER "1.0.4"
 !define APP_PUBLISHER "Amirali Jebelli"
 !define APP_URL "https://github.com/amraliiu88/IranVPN"
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\IranVPN"
@@ -87,17 +87,16 @@ Section "Install ${APP_NAME}" SecMain
   File "${ICON_FILE}"
 
   ; Install complete offline bundle: Avalonia GUI + sing-box 1.14.11 + Xray 26.12.22
-  ; + OpenVPN 2.7.10 (exe + OpenSSL DLLs + legacy.dll + tapctl + ovpn-dco)
+  ; + OpenVPN 2.7.10 (exe + OpenSSL 3.6.5 DLLs + legacy.dll + tapctl + ovpn-dco 2.8.15.0 + TAP-Windows6 9.27.0)
   ; + OpenConnect v9.12 (+ GnuTLS/wintun/vpnc-script-win.js)
-  ; + official signed OpenVPN MSI in core\installers\ for offline driver install & repair
   ${If} $R0 == "arm64"
-    DetailPrint "Installing native ARM64 build + all offline engines..."
+    DetailPrint "Installing native ARM64 build + all offline engines & signed drivers..."
     File /r "${STAGE_ARM64}\*.*"
   ${ElseIf} $R0 == "x64"
-    DetailPrint "Installing native x64 build + all offline engines..."
+    DetailPrint "Installing native x64 build + all offline engines & signed drivers..."
     File /r "${STAGE_X64}\*.*"
   ${Else}
-    DetailPrint "Installing native x86 (32-bit) build + all offline engines..."
+    DetailPrint "Installing native x86 (32-bit) build + all offline engines & signed drivers..."
     File /r "${STAGE_X86}\*.*"
   ${EndIf}
 
@@ -110,75 +109,96 @@ Section "Install ${APP_NAME}" SecMain
   IfFileExists "$INSTDIR\core\openvpn\bin\openvpn.exe" 0 +2
     StrCpy $R4 "OK ($INSTDIR\core\openvpn\bin\openvpn.exe)"
 
-  ; Install official signed OpenVPN 2.7.10 kernel drivers (TAP-Windows6 / ovpn-dco) offline
-  ; Disable WOW64 FS redirection so native 64-bit msiexec.exe runs on x64 & ARM64 Windows!
-  StrCpy $R1 "skipped"
-  StrCpy $R2 "no"
-  StrCpy $R3 "none"
-  IfFileExists "$INSTDIR\core\installers\openvpn-setup.msi" 0 ovpn_msi_missing
+  ; Determine Windows 11 (>= 22000) vs Windows 10 for ovpn-dco driver
+  ReadRegStr $R5 HKLM "SOFTWARE\Microsoft\Windows NT\CurrentVersion" "CurrentBuildNumber"
+  StrCpy $R6 "Win10"
+  ${If} $R5 >= 22000
+    StrCpy $R6 "Win11"
+  ${EndIf}
 
+  ; Install official Microsoft-signed drivers directly via pnputil.exe (NO msiexec 1603!)
   ${If} $R0 == "x64"
   ${OrIf} $R0 == "arm64"
     ${DisableX64FSRedirection}
   ${EndIf}
 
-  DetailPrint "Installing signed OpenVPN 2.7.10 drivers via native msiexec (logged)..."
-  nsExec::ExecToLog '"$WINDIR\System32\msiexec.exe" /i "$INSTDIR\core\installers\openvpn-setup.msi" /qn /norestart AUTOSTART=no ADDLOCAL=OpenVPN,Drivers,Drivers.TAPWindows6 /l*v "$INSTDIR\data\openvpn-msi.log"'
-  Pop $R1
-  DetailPrint "OpenVPN MSI attempt 1 exit code: $R1"
+  StrCpy $R1 "skipped"
+  StrCpy $R7 "skipped"
+  StrCpy $R8 "skipped"
+  StrCpy $R2 "no"
 
-  ; OpenVPN 2.7 silent fallback: retry without explicit ADDLOCAL if exit code is not 0 or 3010
-  ${If} $R1 != 0
-  ${AndIf} $R1 != 3010
-    DetailPrint "Retrying official OpenVPN 2.7.10 MSI without ADDLOCAL..."
-    nsExec::ExecToLog '"$WINDIR\System32\msiexec.exe" /i "$INSTDIR\core\installers\openvpn-setup.msi" /qn /norestart AUTOSTART=no /l*v "$INSTDIR\data\openvpn-msi-retry.log"'
+  ${If} ${FileExists} "$INSTDIR\core\openvpn\tap-windows6\OemVista.inf"
+    DetailPrint "Adding signed TAP-Windows6 9.27.0 driver via pnputil..."
+    nsExec::ExecToLog '"$WINDIR\System32\pnputil.exe" /add-driver "$INSTDIR\core\openvpn\tap-windows6\OemVista.inf" /install'
     Pop $R1
-    DetailPrint "OpenVPN MSI attempt 2 exit code: $R1"
+    DetailPrint "TAP-Windows6 pnputil exit code: $R1"
   ${EndIf}
 
-  ${If} $R0 == "x64"
-  ${OrIf} $R0 == "arm64"
-    ${EnableX64FSRedirection}
+  ${If} ${FileExists} "$INSTDIR\core\openvpn\ovpn-dco\$R6\ovpn-dco.inf"
+    DetailPrint "Adding signed ovpn-dco 2.8.15.0 ($R6) driver via pnputil..."
+    nsExec::ExecToLog '"$WINDIR\System32\pnputil.exe" /add-driver "$INSTDIR\core\openvpn\ovpn-dco\$R6\ovpn-dco.inf" /install'
+    Pop $R7
+    DetailPrint "ovpn-dco pnputil exit code: $R7"
   ${EndIf}
 
-  ovpn_msi_missing:
-
-  ; Verify virtual adapter via bundled tapctl.exe and create one if missing
-  IfFileExists "$INSTDIR\core\openvpn\bin\tapctl.exe" 0 tap_done
+  ; Create virtual TAP adapter via 3-tier chain (existing -> tapctl root\tap0901 -> tapctl tap0901 -> devcon install)
+  IfFileExists "$INSTDIR\core\openvpn\bin\tapctl.exe" 0 try_devcon
   nsExec::ExecToStack '"$INSTDIR\core\openvpn\bin\tapctl.exe" list'
   Pop $0
   Pop $R3
   ${If} $0 == 0
   ${AndIf} $R3 != ""
-    StrCpy $R2 "yes"
-    DetailPrint "OpenVPN adapter(s) detected."
-  ${Else}
-    DetailPrint "No OpenVPN adapter detected; creating TAP-Windows6 adapter..."
-    nsExec::ExecToLog '"$INSTDIR\core\openvpn\bin\tapctl.exe" create --hwid tap0901 --name "IranVPN TAP"'
-    Pop $0
-    ${If} $0 == 0
-      StrCpy $R2 "created"
-      DetailPrint "Created TAP-Windows6 adapter 'IranVPN TAP'."
-    ${Else}
-      DetailPrint "tapctl create exited with code $0"
-    ${EndIf}
+    StrCpy $R2 "yes (existing)"
+    DetailPrint "Existing OpenVPN adapter detected."
+    Goto tap_done
   ${EndIf}
+
+  DetailPrint "Creating TAP-Windows6 adapter (root\tap0901)..."
+  nsExec::ExecToLog '"$INSTDIR\core\openvpn\bin\tapctl.exe" create --hwid root\tap0901 --name "IranVPN TAP"'
+  Pop $0
+  ${If} $0 == 0
+    StrCpy $R2 "created (tapctl root\tap0901)"
+    Goto tap_done
+  ${EndIf}
+
+  DetailPrint "Retrying tapctl create (tap0901)..."
+  nsExec::ExecToLog '"$INSTDIR\core\openvpn\bin\tapctl.exe" create --hwid tap0901 --name "IranVPN TAP"'
+  Pop $0
+  ${If} $0 == 0
+    StrCpy $R2 "created (tapctl tap0901)"
+    Goto tap_done
+  ${EndIf}
+
+  try_devcon:
+  IfFileExists "$INSTDIR\core\openvpn\tap-windows6\devcon.exe" 0 tap_done
+  DetailPrint "Creating TAP-Windows6 adapter via official devcon.exe..."
+  nsExec::ExecToLog '"$INSTDIR\core\openvpn\tap-windows6\devcon.exe" install "$INSTDIR\core\openvpn\tap-windows6\OemVista.inf" tap0901'
+  Pop $R8
+  DetailPrint "devcon exit code: $R8"
+  ${If} $R8 == 0
+    StrCpy $R2 "created (devcon)"
+  ${EndIf}
+
   tap_done:
+  ${If} $R0 == "x64"
+  ${OrIf} $R0 == "arm64"
+    ${EnableX64FSRedirection}
+  ${EndIf}
 
   ; Write honest installation diagnostic report inside data\install-report.txt
   FileOpen $9 "$INSTDIR\data\install-report.txt" w
   FileWrite $9 "Iran VPN v${APP_VER} Install Report$\r$\n"
-  FileWrite $9 "Arch: $R0$\r$\n"
+  FileWrite $9 "Arch: $R0 | Windows Build: $R5 ($R6)$\r$\n"
   FileWrite $9 "InstallDir: $INSTDIR$\r$\n"
   FileWrite $9 "Bundled OpenVPN exe: $R4$\r$\n"
-  FileWrite $9 "OpenVPN MSI exit code: $R1 (0 or 3010 = OK)$\r$\n"
+  FileWrite $9 "TAP-Windows6 9.27.0 pnputil exit code: $R1$\r$\n"
+  FileWrite $9 "ovpn-dco 2.8.15.0 pnputil exit code: $R7$\r$\n"
+  FileWrite $9 "devcon fallback exit code: $R8$\r$\n"
   FileWrite $9 "TAP/DCO adapter status: $R2$\r$\n"
-  FileWrite $9 "MSI log: $INSTDIR\data\openvpn-msi.log$\r$\n"
   FileClose $9
 
-  ; Never silently hide a failed OpenVPN driver install when no adapter exists
   ${If} $R2 == "no"
-    MessageBox MB_OK|MB_ICONEXCLAMATION "Iran VPN installed all engine binaries (sing-box, Xray, OpenVPN, OpenConnect), but the signed OpenVPN TAP/DCO driver did not report an active adapter (MSI code: $R1).$\r$\n$\r$\nSee: $INSTDIR\data\openvpn-msi.log$\r$\nYou can retry anytime via Settings -> Repair Dependencies."
+    MessageBox MB_OK|MB_ICONEXCLAMATION "Iran VPN installed all engine binaries (sing-box, Xray, OpenVPN, OpenConnect), but could not create a TAP-Windows6 adapter (pnputil TAP=$R1, DCO=$R7, devcon=$R8).$\r$\n$\r$\nSee: $INSTDIR\data\install-report.txt$\r$\nYou can retry anytime via Settings -> Repair Dependencies."
   ${EndIf}
 
   ; Start Menu & Desktop shortcuts (pinnable to Taskbar & Start Menu)

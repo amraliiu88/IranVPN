@@ -1438,8 +1438,8 @@ public sealed class MainWindow : Window
                     {
                         var text = await (Clipboard?.GetTextAsync() ?? Task.FromResult<string?>(null));
                         if (string.IsNullOrWhiteSpace(text)) { ShowToast("Clipboard is empty.", true); return; }
-                        HandleBatchImport(text);
                         CloseModal();
+                        HandleBatchImport(text);
                     }, highlight: true));
                     break;
                 case "QR":
@@ -1452,8 +1452,8 @@ public sealed class MainWindow : Window
                         if (files.Count > 0)
                         {
                             var content = await File.ReadAllTextAsync(files[0].Path.LocalPath);
-                            HandleBatchImport(content);
                             CloseModal();
+                            HandleBatchImport(content);
                         }
                     }));
                     break;
