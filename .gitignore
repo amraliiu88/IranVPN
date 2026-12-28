@@ -18,13 +18,16 @@ build/
 .idea/
 captures/
 
+# .NET / Avalonia build outputs & local test vault
+desktop-avalonia/bin/
+desktop-avalonia/obj/
+desktop-avalonia/data/
+.stage-native/
+release-final/
+
 # Cached / downloaded large third-party binaries
 .cache-engines/
-desktop/assets/*.gz
 release-apks/*.apk
-release-desktop/AmirIT-*
-release-desktop/IranVPN-*
-release-windows/
 
 # OS / Editor files
 .DS_Store
