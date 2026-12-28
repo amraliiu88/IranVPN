@@ -10,7 +10,7 @@ Unicode True
 !define APP_NAME "Iran VPN"
 !define APP_DIR "IranVPN"
 !define APP_EXE "IranVPN.exe"
-!define APP_VER "1.0.1"
+!define APP_VER "1.0.2"
 !define APP_PUBLISHER "Amirali Jebelli"
 !define APP_URL "https://github.com/amraliiu88/IranVPN"
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\IranVPN"
@@ -98,6 +98,27 @@ Section "Install ${APP_NAME}" SecMain
     DetailPrint "Installing native x86 (32-bit) build..."
     File /r "${STAGE_X86}\*.*"
   ${EndIf}
+
+  ; Install official signed OpenVPN 2.7.10 engine + TAP-Windows6 driver silently if absent
+  ; (No OpenVPN GUI shortcut, no background service, no tray clutter)
+  IfFileExists "$PROGRAMFILES64\OpenVPN\bin\openvpn.exe" ovpn_done 0
+  IfFileExists "$PROGRAMFILES\OpenVPN\bin\openvpn.exe" ovpn_done 0
+  DetailPrint "Installing bundled official OpenVPN 2.7.10 runtime & TAP-Windows6 driver..."
+  InitPluginsDir
+  SetOutPath "$PLUGINSDIR"
+  ${If} $R0 == "arm64"
+    File "/oname=$PLUGINSDIR\openvpn-setup.msi" "${OVPN_MSI_ARM64}"
+  ${ElseIf} $R0 == "x64"
+    File "/oname=$PLUGINSDIR\openvpn-setup.msi" "${OVPN_MSI_X64}"
+  ${Else}
+    File "/oname=$PLUGINSDIR\openvpn-setup.msi" "${OVPN_MSI_X86}"
+  ${EndIf}
+  nsExec::ExecToLog 'msiexec /i "$PLUGINSDIR\openvpn-setup.msi" ADDLOCAL=OpenVPN,Drivers,Drivers.TAPWindows6 /qn /norestart'
+  Pop $R1
+  Delete "$PLUGINSDIR\openvpn-setup.msi"
+  DetailPrint "OpenVPN runtime setup exited with code $R1 (0 or 3010 = OK)"
+  ovpn_done:
+  SetOutPath "$INSTDIR"
 
   ; Create self-contained configs/data folder inside Program Files\IranVPN\data\
   ; Grant BUILTIN\Users (locale-independent SID *S-1-5-32-545) Modify access

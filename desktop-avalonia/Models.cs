@@ -6,8 +6,9 @@ namespace IranVPN;
 public static class AppMeta
 {
     public const string Name = "Iran VPN";
-    public const string Version = "1.0.1";
+    public const string Version = "1.0.2";
     public const string SingBoxVersion = "1.14.11";
+    public const string OpenVpnVersion = "2.7.10";
     public const string AuthorCredit = "Created by Amirali Jebelli";
     public const string AuthorGitHubUrl = "https://github.com/amraliiu88";
 }
@@ -37,8 +38,19 @@ public static class Protos
     public static bool IsCoreConnectable(string proto) => proto is
         VLESS or VMESS or TROJAN or SHADOWSOCKS or HYSTERIA2 or TUIC or WIREGUARD or SSH or SOCKS5 or HTTP_PROXY;
 
+    public static string EngineKind(string proto) => proto switch
+    {
+        VLESS or VMESS or TROJAN or SHADOWSOCKS or HYSTERIA2 or TUIC or WIREGUARD or SSH or SOCKS5 or HTTP_PROXY => "sing-box",
+        OPENVPN => "openvpn",
+        L2TP_IPSEC or L2TP or SSTP or IKEV2 or PPTP => "os-vpn",
+        OPENCONNECT => "openconnect",
+        MTPROTO => "telegram",
+        SSR => "unsupported-legacy",
+        _ => "unknown"
+    };
+
     public static bool SupportsUdp(string proto) => proto is
-        VLESS or VMESS or TROJAN or SHADOWSOCKS or HYSTERIA2 or TUIC or WIREGUARD or SOCKS5;
+        VLESS or VMESS or TROJAN or SHADOWSOCKS or HYSTERIA2 or TUIC or WIREGUARD or SOCKS5 or OPENVPN;
 }
 
 public static class ProtocolSpecs
@@ -219,14 +231,14 @@ public static class ProtocolCatalog
     [
         new("V2RAY_XRAY", "V2Ray / Xray", "V2Ray / Xray", "#3186FF", "V2", [Protos.VLESS, Protos.VMESS], ["CLIPBOARD", "QR", "FILE", "SUBSCRIPTION", "MANUAL"]),
         new("WIREGUARD", "WireGuard", "WireGuard", "#E0405A", "WG", [Protos.WIREGUARD], ["CLIPBOARD", "QR", "FILE", "MANUAL"]),
-        new("OPENVPN", "OpenVPN", "OpenVPN", "#F38A20", "OV", [Protos.OPENVPN], ["CLIPBOARD", "QR", "FILE", "MANUAL"], "Enter Username & Password if your .ovpn uses auth-user-pass. Uses system openvpn binary if installed.", "اگر فایل .ovpn نیاز به نام کاربری و رمز دارد، همین‌جا وارد کنید. در صورت نصب بودن openvpn سیستم استفاده می‌شود."),
-        new("SSTP", "SSTP (MS-SSTP)", "SSTP", "#00A3D7", "SS", [Protos.SSTP], ["CLIPBOARD", "QR", "FILE", "MANUAL"], "Requires Server, Username & Password. Uses OS RAS on Windows or sstpc on Linux/macOS.", "سرور، نام کاربری و رمز عبور ضروری هستند. در ویندوز با RAS بومی و در لینوکس/مک با sstpc کار می‌کند."),
-        new("L2TP", "L2TP / IPsec", "L2TP", "#7F8C9A", "L2", [Protos.L2TP_IPSEC, Protos.L2TP], ["CLIPBOARD", "QR", "FILE", "MANUAL"], "L2TP/IPsec requires Server, Username, Password & PSK. Legacy protocol; plain L2TP has no encryption.", "L2TP/IPsec به سرور، نام کاربری، رمز و PSK نیاز دارد. پروتکل قدیمی؛ L2TP بدون IPsec فاقد رمزنگاری است.", true),
-        new("IKEV2", "IKEv2 / IPsec", "IKEv2", "#34A853", "IK", [Protos.IKEV2], ["CLIPBOARD", "QR", "FILE", "MANUAL"], "Requires Server, Username & Password (optional PSK/cert in Advanced Mode).", "سرور، نام کاربری و رمز عبور ضروری هستند (PSK یا گواهی اختیاری در حالت پیشرفته)."),
-        new("CISCO", "Cisco (OpenConnect)", "Cisco VPN", "#049FD9", "OC", [Protos.OPENCONNECT], ["CLIPBOARD", "QR", "FILE", "MANUAL"], "Requires Server, Username & Password (optional Auth Group). Uses OpenConnect/AnyConnect when installed.", "سرور، نام کاربری و رمز عبور ضروری هستند (گروه احراز هویت اختیاری)."),
-        new("PPTP", "PPTP (Insecure)", "PPTP (ناامن)", "#FC413D", "PP", [Protos.PPTP], ["CLIPBOARD", "QR", "FILE", "MANUAL"], "CRITICAL: PPTP is broken and insecure. Requires Server, Username & Password.", "هشدار جدی: PPTP منسوخ و ناامن است. سرور، نام کاربری و رمز عبور ضروری هستند.", true),
+        new("OPENVPN", "OpenVPN", "OpenVPN", "#F38A20", "OV", [Protos.OPENVPN], ["CLIPBOARD", "QR", "FILE", "MANUAL"], "Built-in engine via official OpenVPN 2.7.10 (Windows bundled MSI) or system openvpn on Linux/macOS. Enter Username & Password if required.", "اتصال مستقیم با موتور رسمی OpenVPN (در ویندوز همراه نصاب است؛ در لینوکس/مک از openvpn سیستم استفاده می‌شود)."),
+        new("SSTP", "SSTP (MS-SSTP)", "SSTP", "#00A3D7", "SS", [Protos.SSTP], ["CLIPBOARD", "QR", "FILE", "MANUAL"], "Uses native Windows RAS (built-in) or Linux NetworkManager (network-manager-sstp). Not built into macOS.", "در ویندوز با کلاینت داخلی ویندوز و در لینوکس با NetworkManager کار می‌کند."),
+        new("L2TP", "L2TP / IPsec", "L2TP", "#7F8C9A", "L2", [Protos.L2TP_IPSEC, Protos.L2TP], ["CLIPBOARD", "QR", "FILE", "MANUAL"], "Uses native Windows RAS, Linux NetworkManager (network-manager-l2tp), or macOS scutil. L2TP/IPsec requires PSK; plain L2TP is unencrypted.", "در ویندوز/لینوکس/مک با سرویس بومی سیستم‌عامل متصل می‌شود. L2TP/IPsec نیاز به PSK دارد؛ L2TP ساده بدون رمزنگاری است.", true),
+        new("IKEV2", "IKEv2 / IPsec", "IKEv2", "#34A853", "IK", [Protos.IKEV2], ["CLIPBOARD", "QR", "FILE", "MANUAL"], "Uses native Windows RAS, Linux NetworkManager (network-manager-strongswan), or macOS scutil.", "در ویندوز با RAS، در لینوکس با StrongSwan/NM و در مک با scutil متصل می‌شود."),
+        new("CISCO", "Cisco (OpenConnect)", "Cisco VPN", "#049FD9", "OC", [Protos.OPENCONNECT], ["CLIPBOARD", "QR", "FILE", "MANUAL"], "Connects via OpenConnect CLI (password sent strictly over stdin). Install openconnect if absent.", "با موتور OpenConnect متصل می‌شود (رمز عبور فقط از stdin ارسال می‌شود)."),
+        new("PPTP", "PPTP (Insecure)", "PPTP (ناامن)", "#FC413D", "PP", [Protos.PPTP], ["CLIPBOARD", "QR", "FILE", "MANUAL"], "CRITICAL: PPTP is broken and insecure. Supported on Windows RAS and Linux NM; removed by Apple from macOS 10.12+.", "هشدار جدی: PPTP منسوخ و ناامن است. در ویندوز و لینوکس قابل اتصال است؛ اپل آن را از مک حذف کرده است.", true),
         new("TROJAN", "Trojan", "Trojan", "#8E5FF5", "TR", [Protos.TROJAN], ["CLIPBOARD", "QR", "FILE", "SUBSCRIPTION", "MANUAL"]),
-        new("SHADOWSOCKS", "Shadowsocks / SSR", "Shadowsocks", "#26A4E3", "SC", [Protos.SHADOWSOCKS, Protos.SSR], ["CLIPBOARD", "QR", "FILE", "SUBSCRIPTION", "MANUAL"], "SSR is legacy (awareness only).", "SSR قدیمی و فقط نمایشی است."),
+        new("SHADOWSOCKS", "Shadowsocks / SSR", "Shadowsocks", "#26A4E3", "SC", [Protos.SHADOWSOCKS, Protos.SSR], ["CLIPBOARD", "QR", "FILE", "SUBSCRIPTION", "MANUAL"], "Shadowsocks runs via sing-box 1.14.11. Legacy SSR (abandoned 2017) is unsupported.", "Shadowsocks با sing-box اجرا می‌شود. SSR قدیمی (متوقف‌شده از ۲۰۱۷) پشتیبانی نمی‌شود."),
         new("HYSTERIA", "Hysteria 2", "Hysteria", "#FF6B35", "H2", [Protos.HYSTERIA2], ["CLIPBOARD", "QR", "FILE", "SUBSCRIPTION", "MANUAL"]),
         new("TUIC", "TUIC v5", "TUIC", "#00B95C", "TU", [Protos.TUIC], ["CLIPBOARD", "QR", "FILE", "SUBSCRIPTION", "MANUAL"]),
         new("SSH", "SSH Tunnel", "SSH", "#5E6AD2", "SH", [Protos.SSH], ["CLIPBOARD", "QR", "MANUAL"], "TCP only; UDP/STUN blocked against WebRTC leaks. Username + Password or Private Key required.", "فقط TCP؛ بسته‌های UDP/STUN مسدود می‌شوند. نام کاربری و رمز عبور یا کلید خصوصی ضروری است."),

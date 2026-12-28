@@ -156,11 +156,63 @@ internal static class Program
             checkedCount++;
         }
 
+        // Verify all 19 protocols map cleanly to real desktop engines (or honest legacy/Telegram handling)
+        var all19 = new[]
+        {
+            Protos.VLESS, Protos.VMESS, Protos.TROJAN, Protos.SHADOWSOCKS, Protos.HYSTERIA2,
+            Protos.TUIC, Protos.WIREGUARD, Protos.SSH, Protos.SOCKS5, Protos.HTTP_PROXY,
+            Protos.OPENVPN, Protos.L2TP_IPSEC, Protos.L2TP, Protos.SSTP, Protos.IKEV2,
+            Protos.PPTP, Protos.OPENCONNECT, Protos.MTPROTO, Protos.SSR
+        };
+        foreach (var pr in all19)
+        {
+            var ek = Protos.EngineKind(pr);
+            if (ek == "unknown") { Console.Error.WriteLine($"FAIL unmapped engine for {pr}"); return 9; }
+        }
+        Console.WriteLine($"  PASS all {all19.Length} protocols mapped in EngineKind matrix");
+
+        // Verify OpenVpnEngine config builder & DCO fallback & binary detection
+        var ovpnProf = ProtocolSpecs.CreateManualDraft(Protos.OPENVPN, "AdakTest");
+        ovpnProf.Server = "vpn.example.com";
+        ovpnProf.Port = 1901;
+        ovpnProf.Username = "alice";
+        ovpnProf.Password = "s3cr'et";
+        ovpnProf.RawConfig = "client\ndev tun\nproto udp\nremote vpn.example.com 1901\ncomp-lzo\nauth-user-pass\nmanagement 127.0.0.1 9999\n";
+        var builtOvpn = OpenVpnEngine.BuildConfig(ovpnProf, "/tmp/auth.txt", 12345, "/tmp/pw.txt", "/tmp/log.txt");
+        if (!builtOvpn.Contains("disable-dco") || !builtOvpn.Contains("auth-user-pass \"/tmp/auth.txt\"") || !builtOvpn.Contains("management 127.0.0.1 12345"))
+        { Console.Error.WriteLine("FAIL OpenVpnEngine.BuildConfig check"); return 10; }
+        if (builtOvpn.Contains("management 127.0.0.1 9999"))
+        { Console.Error.WriteLine("FAIL OpenVpnEngine must strip conflicting management line"); return 11; }
+        Console.WriteLine($"  PASS OpenVpnEngine config builder (binary={OpenVpnEngine.FindBinary() ?? "not-installed"})");
+
+        // Verify OsVpnEngine PowerShell quote escaping (injection defense) & all 5 OS-VPN scripts
+        foreach (var op in new[] { Protos.L2TP_IPSEC, Protos.L2TP, Protos.SSTP, Protos.IKEV2, Protos.PPTP })
+        {
+            var vp = ProtocolSpecs.CreateManualDraft(op, "OS");
+            vp.Server = "vpn.example.com";
+            vp.PresharedKey = "p'sk;rm -rf /";
+            var ps = OsVpnEngine.BuildWindowsAddVpnScript(vp, "IranVPN-test", true);
+            if (op == Protos.L2TP_IPSEC && !ps.Contains("'p''sk;rm -rf /'"))
+            { Console.Error.WriteLine("FAIL PsQuote escaping check"); return 12; }
+            if (!ps.Contains("Add-VpnConnection")) { Console.Error.WriteLine($"FAIL OsVpn script for {op}"); return 13; }
+        }
+        Console.WriteLine("  PASS OsVpnEngine Windows RAS script builder (L2TP/IPsec, L2TP, SSTP, IKEv2, PPTP) + injection escaping");
+
+        // Verify OpenConnectEngine never places password in argv
+        var ocProf = ProtocolSpecs.CreateManualDraft(Protos.OPENCONNECT, "Cisco");
+        ocProf.Server = "cisco.example.com";
+        ocProf.Username = "bob";
+        ocProf.Password = "TopSecretPass99";
+        var ocArgs = OpenConnectEngine.BuildArgs(ocProf);
+        if (!ocArgs.Contains("--passwd-on-stdin") || ocArgs.Any(a => a.Contains("TopSecretPass99")))
+        { Console.Error.WriteLine("FAIL OpenConnectEngine password leaked into argv!"); return 14; }
+        Console.WriteLine($"  PASS OpenConnectEngine stdin-only secret args (binary={OpenConnectEngine.FindBinary() ?? "not-installed"})");
+
         // Verify AES-256-GCM vault roundtrip
         var vs = new VaultStore();
         vs.Update(v => v.Preferences.Language = "en");
         if (vs.Data.Preferences.Language != "en") return 3;
-        Console.WriteLine($"PASS all {checkedCount} sing-box configs, credential checks & encrypted vault verified!");
+        Console.WriteLine($"PASS all {checkedCount} sing-box configs, OpenVPN/OsVpn/OpenConnect engines, 19-protocol matrix & encrypted vault verified!");
         return 0;
     }
 }

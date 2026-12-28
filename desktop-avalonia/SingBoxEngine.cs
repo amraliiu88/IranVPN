@@ -74,6 +74,10 @@ public sealed class SingBoxEngine : IDisposable
     private int _batchTotal;
     private long _prevRxTotal;
     private long _prevTxTotal;
+    private string _activeEngineKind = "none";
+    private readonly OpenVpnEngine _ovpn = new();
+    private readonly OsVpnEngine _osVpn = new();
+    private readonly OpenConnectEngine _openConnect = new();
     private readonly List<LogEntry> _logs = [];
     private TunnelSnapshot _snap;
 
@@ -429,10 +433,25 @@ public sealed class SingBoxEngine : IDisposable
     {
         var prof = _vault.Data.Profiles.FirstOrDefault(x => x.Id == profileId)?.Clone()
             ?? throw new InvalidOperationException("Profile not found.");
-        if (!Protos.IsCoreConnectable(prof.Protocol))
-            throw new NotSupportedException($"Protocol {prof.Protocol} requires a native OS client or Telegram app.");
         if (prof.Quota.IsExhausted && !allowOverQuota)
             throw new InvalidOperationException($"QUOTA_EXHAUSTED:{prof.Name}");
+
+        var kind = Protos.EngineKind(prof.Protocol);
+        if (kind == "telegram")
+        {
+            OpenMtProtoInTelegram(prof);
+            return;
+        }
+        if (kind == "unsupported-legacy")
+            throw new NotSupportedException("ShadowsocksR (SSR) was abandoned upstream in 2017 and is unsupported by modern VPN engines (sing-box / Xray). Please switch to Shadowsocks 2022, VLESS, or Trojan.");
+        if (kind == "unknown")
+            throw new NotSupportedException($"Unsupported protocol: {prof.Protocol}");
+
+        if (kind != "sing-box")
+        {
+            await ConnectExternalEngineAsync(prof, kind);
+            return;
+        }
 
         var corePath = AppPaths.SingBoxBinaryPath;
         if (!File.Exists(corePath))
@@ -583,14 +602,184 @@ public sealed class SingBoxEngine : IDisposable
         OnStateChanged?.Invoke();
     }
 
+    private async Task ConnectExternalEngineAsync(VpnProfile prof, string kind)
+    {
+        Disconnect();
+        var fullTunnel = _vault.Data.Preferences.FullTunnelMode;
+        var label = kind switch
+        {
+            "openvpn" => "VPN Tunnel (OpenVPN)",
+            "openconnect" => "VPN Tunnel (OpenConnect)",
+            _ => $"OS VPN ({prof.Protocol})"
+        };
+
+        lock (_lock)
+        {
+            _activeEngineKind = kind;
+            _prevRxTotal = 0;
+            _prevTxTotal = 0;
+            _snap = new TunnelSnapshot
+            {
+                Phase = "CONNECTING",
+                ActiveProfileId = prof.Id,
+                ActiveProfileName = prof.Name,
+                ActiveProtocol = prof.Protocol,
+                ActiveServer = $"{prof.Server}:{prof.Port}",
+                RouteMode = label,
+                ConnectedSinceMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                IsElevated = IsProcessElevated()
+            };
+        }
+        OnStateChanged?.Invoke();
+
+        try
+        {
+            if (kind == "openvpn")
+            {
+                await _ovpn.StartAsync(
+                    prof,
+                    fullTunnel,
+                    Log,
+                    (phase, detail) =>
+                    {
+                        lock (_lock)
+                        {
+                            if (_activeEngineKind != "openvpn") return;
+                            if (phase == "CONNECTED")
+                            {
+                                _snap.Phase = "CONNECTED";
+                                _snap.RouteMode = string.IsNullOrEmpty(detail) ? label : $"{label} · {detail}";
+                            }
+                            else _snap.Phase = phase;
+                        }
+                        OnStateChanged?.Invoke();
+                    },
+                    (rx, tx) => UpdateExternalBytes(prof.Id, rx, tx),
+                    err => HandleExternalExit(kind, prof.Id, err));
+            }
+            else if (kind == "os-vpn")
+            {
+                await _osVpn.StartAsync(
+                    prof,
+                    fullTunnel,
+                    Log,
+                    (rx, tx) => UpdateExternalBytes(prof.Id, rx, tx),
+                    err => HandleExternalExit(kind, prof.Id, err));
+            }
+            else if (kind == "openconnect")
+            {
+                await _openConnect.StartAsync(
+                    prof,
+                    Log,
+                    (rx, tx) => UpdateExternalBytes(prof.Id, rx, tx),
+                    err => HandleExternalExit(kind, prof.Id, err));
+            }
+        }
+        catch (Exception ex)
+        {
+            Disconnect();
+            SetError(ex.Message);
+            throw;
+        }
+
+        _vault.Update(v =>
+        {
+            var target = v.Profiles.FirstOrDefault(x => x.Id == prof.Id);
+            if (target != null) target.LastUsedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            v.Preferences.SelectedProfileId = prof.Id;
+        });
+
+        lock (_lock)
+        {
+            if (_activeEngineKind == kind)
+            {
+                _snap.Phase = "CONNECTED";
+                if (string.IsNullOrWhiteSpace(_snap.RouteMode)) _snap.RouteMode = label;
+            }
+        }
+        Log("INFO", "Tunnel", $"Connected to {prof.Name} ({prof.Protocol}) via {label}");
+        OnStateChanged?.Invoke();
+        _ = Task.Run(async () =>
+        {
+            var ip = await SpeedTestService.FetchExitIpAsync("");
+            if (!string.IsNullOrEmpty(ip))
+            {
+                lock (_lock) if (_activeEngineKind == kind) _snap.ExitIp = ip;
+                OnStateChanged?.Invoke();
+            }
+        });
+    }
+
+    private void UpdateExternalBytes(string profileId, long rxTotal, long txTotal)
+    {
+        long dRx, dTx;
+        lock (_lock)
+        {
+            if (_snap.Phase != "CONNECTED" || _snap.ActiveProfileId != profileId) return;
+            dRx = Math.Max(0, rxTotal - _prevRxTotal);
+            dTx = Math.Max(0, txTotal - _prevTxTotal);
+            _prevRxTotal = rxTotal;
+            _prevTxTotal = txTotal;
+            _snap.RxBytes = rxTotal;
+            _snap.TxBytes = txTotal;
+            _snap.RxBytesPerSec = dRx;
+            _snap.TxBytesPerSec = dTx;
+            _snap.RxHistory.Add(dRx);
+            if (_snap.RxHistory.Count > 32) _snap.RxHistory.RemoveAt(0);
+            _snap.TxHistory.Add(dTx);
+            if (_snap.TxHistory.Count > 32) _snap.TxHistory.RemoveAt(0);
+        }
+        if (dRx > 0 || dTx > 0) RecordTrafficDelta(profileId, dRx, dTx);
+        OnStateChanged?.Invoke();
+    }
+
+    private void HandleExternalExit(string kind, string profileId, string reason)
+    {
+        lock (_lock)
+        {
+            if (_activeEngineKind != kind || _snap.ActiveProfileId != profileId) return;
+            _activeEngineKind = "none";
+            _snap.Phase = _vault.Data.Preferences.KillSwitchHold ? "KILL_SWITCH_HOLD" : "ERROR";
+            _snap.RouteMode = _vault.Data.Preferences.KillSwitchHold ? "Kill Switch Hold" : "Direct";
+            _snap.LastError = LogRedactor.Redact(reason);
+        }
+        Log("ERROR", "Tunnel", reason);
+        OnStateChanged?.Invoke();
+    }
+
+    private void OpenMtProtoInTelegram(VpnProfile prof)
+    {
+        var port = prof.Port > 0 ? prof.Port : 443;
+        var uri = $"tg://proxy?server={Uri.EscapeDataString(prof.Server)}&port={port}&secret={Uri.EscapeDataString(prof.Secret)}";
+        try
+        {
+            if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
+                Process.Start(new ProcessStartInfo("xdg-open", uri) { UseShellExecute = false, CreateNoWindow = true });
+            else if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
+                Process.Start(new ProcessStartInfo("open", uri) { UseShellExecute = false, CreateNoWindow = true });
+            else
+                Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true });
+
+            Log("INFO", "MTProto", $"Opened Telegram proxy {prof.Server}:{port} in native Telegram client.");
+            OnAlert?.Invoke("Opened in Telegram — MTProto only proxies Telegram traffic, not system traffic.");
+        }
+        catch (Exception ex)
+        {
+            throw new InvalidOperationException($"Could not open Telegram app for MTProto ({ex.Message}). Copy this link into Telegram: {uri}");
+        }
+    }
+
     public void Disconnect()
     {
         CancellationTokenSource? cts;
         Process? proc;
         string cfg;
         bool wasSys;
+        string prevKind;
         lock (_lock)
         {
+            prevKind = _activeEngineKind;
+            _activeEngineKind = "none";
             cts = _statsCts; _statsCts = null;
             proc = _proc; _proc = null;
             cfg = _cfgFile; _cfgFile = "";
@@ -604,6 +793,9 @@ public sealed class SingBoxEngine : IDisposable
             try { proc.Kill(entireProcessTree: true); proc.WaitForExit(1500); } catch { }
             try { proc.Dispose(); } catch { }
         }
+        if (prevKind == "openvpn" || _ovpn.IsRunning) _ovpn.Stop();
+        if (prevKind == "os-vpn" || _osVpn.IsRunning) _osVpn.Stop();
+        if (prevKind == "openconnect" || _openConnect.IsRunning) _openConnect.Stop();
         TryDelete(cfg);
         if (wasSys) TryDisableSystemProxy();
         OnStateChanged?.Invoke();
@@ -705,6 +897,7 @@ public sealed class SingBoxEngine : IDisposable
         string cfg;
         lock (_lock)
         {
+            _activeEngineKind = "none";
             cts = _statsCts; _statsCts = null;
             proc = _proc; _proc = null;
             cfg = _cfgFile; _cfgFile = "";
@@ -715,6 +908,9 @@ public sealed class SingBoxEngine : IDisposable
         }
         cts?.Cancel();
         if (proc != null) { try { proc.Kill(entireProcessTree: true); } catch { } }
+        _ovpn.Stop();
+        _osVpn.Stop();
+        _openConnect.Stop();
         TryDelete(cfg);
         OnStateChanged?.Invoke();
     }
@@ -859,7 +1055,7 @@ public sealed class SingBoxEngine : IDisposable
         OnStateChanged?.Invoke();
     }
 
-    private static int PickFreePort(int exclude)
+    internal static int PickFreePort(int exclude)
     {
         for (int i = 0; i < 6; i++)
         {

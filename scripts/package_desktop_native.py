@@ -69,6 +69,7 @@ def publish_all():
 
 
 def build_windows_installer():
+    ovpn_dir = ROOT / ".cache-engines" / "openvpn"
     out_exe = OUT / "IranVPN-Windows-Setup.exe"
     if out_exe.exists():
         out_exe.unlink()
@@ -79,6 +80,9 @@ def build_windows_installer():
         f"-DSTAGE_X64={STAGE / 'win-x64'}",
         f"-DSTAGE_X86={STAGE / 'win-x86'}",
         f"-DSTAGE_ARM64={STAGE / 'win-arm64'}",
+        f"-DOVPN_MSI_X64={ovpn_dir / 'OpenVPN-2.7.10-I001-amd64.msi'}",
+        f"-DOVPN_MSI_X86={ovpn_dir / 'OpenVPN-2.7.10-I001-x86.msi'}",
+        f"-DOVPN_MSI_ARM64={ovpn_dir / 'OpenVPN-2.7.10-I001-arm64.msi'}",
         str(ROOT / "scripts" / "installer.nsi"),
     ])
     print(f"Built {out_exe} ({out_exe.stat().st_size:,} bytes)", flush=True)
@@ -122,16 +126,17 @@ def build_linux_deb():
     installed_kb = sum(f.stat().st_size for f in opt.rglob("*") if f.is_file()) // 1024
     (debian / "control").write_text(
         "Package: iranvpn\n"
-        "Version: 1.0.1\n"
+        "Version: 1.0.2\n"
         "Section: net\n"
         "Priority: optional\n"
         "Architecture: amd64\n"
         f"Installed-Size: {installed_kb}\n"
         "Depends: libc6, libfontconfig1, libfreetype6, libx11-6, libice6, libsm6\n"
+        "Recommends: openvpn, openconnect\n"
         "Maintainer: Amirali Jebelli <https://github.com/amraliiu88>\n"
         "Description: Iran VPN native desktop client\n"
-        " Free open-source multi-protocol VPN (sing-box 1.14.11) and resilient\n"
-        " Speed Test client. In Memory of Iran's Fallen (18 & 19 Dey).\n",
+        " Free open-source multi-protocol VPN (sing-box 1.14.11 + OpenVPN + OpenConnect\n"
+        " + native OS VPN) and resilient Speed Test client. In Memory of Iran's Fallen (18 & 19 Dey).\n",
         encoding="utf-8",
     )
     postinst = debian / "postinst"
@@ -216,8 +221,8 @@ def build_macos_zip():
         '  <key>CFBundleName</key><string>Iran VPN</string>\n'
         '  <key>CFBundleDisplayName</key><string>Iran VPN</string>\n'
         '  <key>CFBundleIdentifier</key><string>org.omnitunnel.iranvpn</string>\n'
-        '  <key>CFBundleVersion</key><string>1.0.1</string>\n'
-        '  <key>CFBundleShortVersionString</key><string>1.0.1</string>\n'
+        '  <key>CFBundleVersion</key><string>1.0.2</string>\n'
+        '  <key>CFBundleShortVersionString</key><string>1.0.2</string>\n'
         '  <key>CFBundlePackageType</key><string>APPL</string>\n'
         '  <key>CFBundleExecutable</key><string>IranVPN</string>\n'
         '  <key>CFBundleIconFile</key><string>IranVPN.icns</string>\n'
