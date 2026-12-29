@@ -159,6 +159,23 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            val ikev2ConsentLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.StartActivityForResult()
+            ) { result ->
+                org.omnitunnel.core.engine.TunnelStateBus.emitOsConsentIntent(null)
+                if (result.resultCode == RESULT_OK) {
+                    val sel = profiles.firstOrNull { it.id == selectedId }
+                    if (sel != null) vm.connect(sel)
+                }
+            }
+
+            val osConsentIntent by org.omnitunnel.core.engine.TunnelStateBus.osConsentIntent.collectAsState()
+            LaunchedEffect(osConsentIntent) {
+                osConsentIntent?.let { intent ->
+                    ikev2ConsentLauncher.launch(intent)
+                }
+            }
+
             val notifLauncher = rememberLauncherForActivityResult(
                 ActivityResultContracts.RequestPermission()
             ) { }
@@ -257,7 +274,7 @@ class MainActivity : ComponentActivity() {
                     LocalLayoutDirection provides layoutDir
                 ) {
                     Box(modifier = Modifier.fillMaxSize()) {
-                        AmbientOledBackdrop(accentColor = if (phase == TunnelPhase.DISCONNECTED) GlassBlueConnecting else accentColor)
+                        AmbientOledBackdrop(accentColor = if (phase == TunnelPhase.DISCONNECTED) Color(0xFF475569) else accentColor)
 
                         val activeEditor = editorState
                         if (activeEditor != null) {

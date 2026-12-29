@@ -20,7 +20,9 @@ object SingBoxConfigBuilder {
         socksPort: Int,
         clashApiPort: Int = 0,
         clashSecret: String = "",
-        logLevel: String = "warn"
+        logLevel: String = "warn",
+        socksUser: String = "",
+        socksPass: String = ""
     ): String {
         val outbound = buildOutbound(profile, tag = "proxy")
         val dnsHost = profile.common.dnsServers.split(",", " ")
@@ -60,6 +62,14 @@ object SingBoxConfigBuilder {
                     put("tag", "mixed-in")
                     put("listen", "127.0.0.1")
                     put("listen_port", socksPort)
+                    if (socksUser.isNotBlank() && socksPass.isNotBlank()) {
+                        put("users", buildJsonArray {
+                            add(buildJsonObject {
+                                put("username", socksUser)
+                                put("password", socksPass)
+                            })
+                        })
+                    }
                 })
             })
             put("outbounds", buildJsonArray {

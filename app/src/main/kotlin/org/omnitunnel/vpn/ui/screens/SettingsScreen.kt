@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -73,8 +74,12 @@ fun SettingsScreen(
     var showSplitApps by remember { mutableStateOf(false) }
     var showWipeConfirm by remember { mutableStateOf(false) }
 
-    LazyColumn(
+    androidx.compose.foundation.layout.Box(
         modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter
+    ) {
+    LazyColumn(
+        modifier = Modifier.widthIn(max = 760.dp).fillMaxWidth(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 124.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -233,7 +238,32 @@ fun SettingsScreen(
 
         // Diagnostics & Support Matrix
         item {
-            SectionCard(title = if (s.isFa) "تشخیص و شفافیت فنی" else "Diagnostics & Transparency") {
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            val nativeDir = ctx.applicationInfo.nativeLibraryDir
+            val abis = android.os.Build.SUPPORTED_ABIS.joinToString(", ")
+            val isWeak = (ctx.applicationContext as? org.omnitunnel.vpn.OmniTunnelApp)?.isWeakDevice() == true
+            val engineStatus = listOf(
+                "libsingbox.so",
+                "libxray.so",
+                "libhev-socks5-tunnel.so",
+                "libopenconnect.so",
+                "libopenvpn.so",
+                "libwg-go.so"
+            ).joinToString(" · ") { lib ->
+                val ok = java.io.File(nativeDir, lib).exists()
+                val short = lib.removePrefix("lib").removeSuffix(".so")
+                "$short:${if (ok) "OK" else "N/A"}"
+            }
+            SectionCard(title = if (s.isFa) "تشخیص، سخت‌افزار و شفافیت فنی" else "Diagnostics, Device & Transparency") {
+                Text(
+                    text = "Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT}) · ABI: $abis\n" +
+                        "Low-RAM Mode: ${if (isWeak) "Yes (auto-tuned)" else "No"} · App v2.1.0 (minSdk 24, v1+v2+v3)\n" +
+                        engineStatus,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontFamily = FontFamily.Monospace
+                )
+                Spacer(Modifier.height(10.dp))
                 OutlinedButton(onClick = { showMatrix = true }, modifier = Modifier.fillMaxWidth()) {
                     Icon(Icons.Rounded.Info, null)
                     Spacer(Modifier.width(6.dp))
@@ -257,6 +287,7 @@ fun SettingsScreen(
                 }
             }
         }
+    }
     }
 
     if (showMatrix) {

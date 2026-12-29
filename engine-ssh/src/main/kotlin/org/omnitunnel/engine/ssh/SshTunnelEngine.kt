@@ -29,8 +29,9 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
+import org.omnitunnel.core.model.Base64Compat
 import java.security.MessageDigest
-import java.util.Base64
+import java.security.SecureRandom
 import java.util.Properties
 
 /**
@@ -96,14 +97,20 @@ class SshTunnelEngine : VpnEngine {
             session.connect(12_000)
             sshSession = session
 
+            val rng = SecureRandom()
+            val userBytes = ByteArray(12).also { rng.nextBytes(it) }
+            val passBytes = ByteArray(18).also { rng.nextBytes(it) }
+            val ephUser = Base64Compat.encodeUrlNoPad(userBytes)
+            val ephPass = Base64Compat.encodeUrlNoPad(passBytes)
+
             val serverSock = ServerSocket()
             serverSock.bind(InetSocketAddress("127.0.0.1", 0))
             localSocks = serverSock
             val localPort = serverSock.localPort
             running = true
 
-            DiagnosticLogBuffer.info(TAG, "SSH connected (${profile.server}:${profile.port}); local SOCKS5 on 127.0.0.1:$localPort")
-            startSocksAcceptLoop(serverSock, session)
+            DiagnosticLogBuffer.info(TAG, "SSH connected (${profile.server}:${profile.port}); authenticated local SOCKS5 on 127.0.0.1:$localPort")
+            startSocksAcceptLoop(serverSock, session, ephUser, ephPass)
 
             PendingTunnelSession.set(
                 PendingTunnelSession.Session(
@@ -112,6 +119,8 @@ class SshTunnelEngine : VpnEngine {
                     engineLabel = "SSH ($engineVersion) + hev-tun",
                     socksHost = "127.0.0.1",
                     socksPort = localPort,
+                    socksUser = ephUser,
+                    socksPass = ephPass,
                     enableUdp = false // Standard SSH direct-tcpip tunnels TCP only
                 )
             )
@@ -144,16 +153,16 @@ class SshTunnelEngine : VpnEngine {
         sshSession = null
     }
 
-    private fun startSocksAcceptLoop(serverSock: ServerSocket, session: Session) {
+    private fun startSocksAcceptLoop(serverSock: ServerSocket, session: Session, ephUser: String, ephPass: String) {
         acceptJob = scope.launch {
             while (isActive && running && session.isConnected) {
                 val client = runCatching { serverSock.accept() }.getOrNull() ?: break
-                launch(Dispatchers.IO) { handleSocksClient(client, session) }
+                launch(Dispatchers.IO) { handleSocksClient(client, session, ephUser, ephPass) }
             }
         }
     }
 
-    private fun handleSocksClient(client: Socket, session: Session) {
+    private fun handleSocksClient(client: Socket, session: Session, ephUser: String, ephPass: String) {
         var channel: ChannelDirectTCPIP? = null
         try {
             client.soTimeout = 30_000
@@ -164,8 +173,29 @@ class SshTunnelEngine : VpnEngine {
             val nMethods = inp.readUnsignedByte()
             val methods = ByteArray(nMethods)
             inp.readFully(methods)
-            if (ver != 0x05) return
-            out.write(byteArrayOf(0x05, 0x00)) // No-auth (loopback-only local bridge)
+            if (ver != 0x05 || !methods.contains(0x02)) {
+                out.write(byteArrayOf(0x05, 0xFF.toByte()))
+                out.flush()
+                return
+            }
+            out.write(byteArrayOf(0x05, 0x02)) // Require ephemeral RFC 1929 auth
+            out.flush()
+
+            val authVer = inp.readUnsignedByte()
+            val uLen = inp.readUnsignedByte()
+            val uBytes = ByteArray(uLen)
+            inp.readFully(uBytes)
+            val pLen = inp.readUnsignedByte()
+            val pBytes = ByteArray(pLen)
+            inp.readFully(pBytes)
+            val userOk = MessageDigest.isEqual(uBytes, ephUser.toByteArray(Charsets.UTF_8))
+            val passOk = MessageDigest.isEqual(pBytes, ephPass.toByteArray(Charsets.UTF_8))
+            if (authVer != 0x01 || !userOk || !passOk) {
+                out.write(byteArrayOf(0x01, 0x01))
+                out.flush()
+                return
+            }
+            out.write(byteArrayOf(0x01, 0x00))
             out.flush()
 
             val reqVer = inp.readUnsignedByte()
@@ -230,10 +260,9 @@ class SshTunnelEngine : VpnEngine {
         override fun check(host: String?, key: ByteArray?): Int {
             if (key == null || expectedSha256.isBlank()) return com.jcraft.jsch.HostKeyRepository.NOT_INCLUDED
             val hash = MessageDigest.getInstance("SHA-256").digest(key)
-            val b64 = "SHA256:" + Base64.getEncoder().withoutPadding().encodeToString(hash)
-            return if (b64.equals(expectedSha256, ignoreCase = false) ||
-                Base64.getEncoder().withoutPadding().encodeToString(hash) == expectedSha256
-            ) {
+            val rawB64 = Base64Compat.encodeNoPad(hash)
+            val b64 = "SHA256:$rawB64"
+            return if (b64.equals(expectedSha256, ignoreCase = false) || rawB64 == expectedSha256) {
                 com.jcraft.jsch.HostKeyRepository.OK
             } else {
                 com.jcraft.jsch.HostKeyRepository.CHANGED

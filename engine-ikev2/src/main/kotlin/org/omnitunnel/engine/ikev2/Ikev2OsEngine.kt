@@ -17,7 +17,6 @@ import java.security.KeyStore
 import java.security.PrivateKey
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
-import java.util.Base64
 
 /**
  * Native Android OS IKEv2/IPsec engine using android.net.Ikev2VpnProfile & VpnManager (API 30+).
@@ -66,7 +65,7 @@ class Ikev2OsEngine : VpnEngine {
                 builder.setAuthPsk(cfg.presharedKey.toByteArray(Charsets.UTF_8))
             }
             Ikev2AuthMethod.CERTIFICATE -> {
-                val p12Bytes = Base64.getDecoder().decode(cfg.clientPkcs12Base64.trim())
+                val p12Bytes = org.omnitunnel.core.model.Base64Compat.decode(cfg.clientPkcs12Base64.trim())
                 val ks = KeyStore.getInstance("PKCS12").apply {
                     load(ByteArrayInputStream(p12Bytes), cfg.clientPkcs12Password.toCharArray())
                 }
@@ -81,8 +80,9 @@ class Ikev2OsEngine : VpnEngine {
         val vpnProfile = builder.build()
         val consentIntent = vm.provisionVpnProfile(vpnProfile)
         if (consentIntent != null) {
-            // Caller UI should launch consentIntent before calling start again if needed
-            error("OS VPN provisioning consent required. Re-tap Connect after granting permission.")
+            TunnelStateBus.setPhase(TunnelPhase.PREPARING, "Grant Android VPN permission to continue")
+            TunnelStateBus.emitOsConsentIntent(consentIntent)
+            return@runCatching
         }
         vm.startProvisionedVpnProfile()
         running = true

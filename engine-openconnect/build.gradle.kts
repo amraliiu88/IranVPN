@@ -8,7 +8,7 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        minSdk = 29
+        minSdk = 24
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
         }

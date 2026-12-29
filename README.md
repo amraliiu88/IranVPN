@@ -14,8 +14,8 @@
 <br/>
 
 <!-- Direct-Download Buttons (v2.0.0 Pre-release CDN — zero redirect, zero Drive links) -->
-<a href="https://github.com/amraliiu88/IranVPN/releases/download/v2.0.0/IranVPN-Android.apk">
-  <img src="https://img.shields.io/badge/Android-v2.0.0_Universal_APK-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="Download Android APK" height="44" />
+<a href="https://github.com/amraliiu88/IranVPN/releases/download/v2.1.0-android/IranVPN-Android.apk">
+  <img src="https://img.shields.io/badge/Android-v2.1.0_Universal_APK-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="Download Android APK" height="44" />
 </a>
 &nbsp;
 <a href="https://github.com/amraliiu88/IranVPN/releases/download/v2.0.0/IranVPN-Windows-x64-Setup.exe">
@@ -36,12 +36,13 @@
 
 ---
 
-## All `v2.0.0` Pre-release Downloads
+## All Pre-release Downloads (Android `v2.1.0` · Desktop `v2.0.0`)
 
 | Platform & Arch | Direct Download | Notes |
 | --- | --- | --- |
-| **Android (Universal, API 29+)** | [`IranVPN-Android.apk`](https://github.com/amraliiu88/IranVPN/releases/download/v2.0.0/IranVPN-Android.apk) | `arm64-v8a`, `armeabi-v7a`, `x86_64`, `x86` · `v1+v2+v3` signed (`versionCode=3`, **Android 10+**) |
-| **Android (`arm64-v8a`, API 29+)** | [`IranVPN-Android-arm64-v8a.apk`](https://github.com/amraliiu88/IranVPN/releases/download/v2.0.0/IranVPN-Android-arm64-v8a.apk) | Smaller 64-bit-only APK · `v1+v2+v3` signed (**Android 10+**) |
+| **Android (Universal, API 24+)** | [`IranVPN-Android.apk`](https://github.com/amraliiu88/IranVPN/releases/download/v2.1.0-android/IranVPN-Android.apk) | `arm64-v8a`, `armeabi-v7a`, `x86_64`, `x86` · `v1+v2+v3` signed (`versionCode=4`, **Android 7.0–16**, `179 MB`) |
+| **Android (`arm64-v8a`, API 24+)** | [`IranVPN-Android-arm64-v8a.apk`](https://github.com/amraliiu88/IranVPN/releases/download/v2.1.0-android/IranVPN-Android-arm64-v8a.apk) | Modern 64-bit phones · `v1+v2+v3` signed (**Android 7.0–16**, `61 MB`) |
+| **Android (`armeabi-v7a`, API 24+)** | [`IranVPN-Android-armeabi-v7a.apk`](https://github.com/amraliiu88/IranVPN/releases/download/v2.1.0-android/IranVPN-Android-armeabi-v7a.apk) | Older 32-bit phones · `v1+v2+v3` signed (**Android 7.0–16**, `47 MB`) |
 | **Windows `x64` (most PCs)** | [`IranVPN-Windows-x64-Setup.exe`](https://github.com/amraliiu88/IranVPN/releases/download/v2.0.0/IranVPN-Windows-x64-Setup.exe) | Pure `PE32+ x86-64` NSIS installer (zero `msiexec`, offline engines + `Wintun 0.14.1` + optional `TAP/DCO`) |
 | **Windows `ARM64`** | [`IranVPN-Windows-ARM64-Setup.exe`](https://github.com/amraliiu88/IranVPN/releases/download/v2.0.0/IranVPN-Windows-ARM64-Setup.exe) | Pure `Aarch64` (`openconnect.exe` optional fallback runs via Win11 x64 emulation) |
 | **Windows `x86` (32-bit OS only)** | [`IranVPN-Windows-x86-Setup.exe`](https://github.com/amraliiu88/IranVPN/releases/download/v2.0.0/IranVPN-Windows-x86-Setup.exe) | Pure `PE32 Intel 80386`; blocks running on 64-bit Windows |
@@ -49,7 +50,7 @@
 | **Linux `arm64`** | [`IranVPN-Linux-arm64.deb`](https://github.com/amraliiu88/IranVPN/releases/download/v2.0.0/IranVPN-Linux-arm64.deb) | Debian/Ubuntu `aarch64` |
 | **macOS Apple Silicon (`arm64`)** | [`IranVPN-macOS-arm64.dmg`](https://github.com/amraliiu88/IranVPN/releases/download/v2.0.0/IranVPN-macOS-arm64.dmg) | ISO9660/RockRidge/Joliet `.dmg` (preserves full DLL names & `/Applications` symlink) |
 | **macOS Intel (`x64`)** | [`IranVPN-macOS-x64.dmg`](https://github.com/amraliiu88/IranVPN/releases/download/v2.0.0/IranVPN-macOS-x64.dmg) | Intel `x86_64` `.dmg` |
-| **Checksums** | [`SHA256SUMS-v2.txt`](https://github.com/amraliiu88/IranVPN/releases/download/v2.0.0/SHA256SUMS-v2.txt) | SHA-256 checksums for all 9 binaries |
+| **Checksums** | [`SHA256SUMS-android-v2.1.0.txt`](https://github.com/amraliiu88/IranVPN/releases/download/v2.1.0-android/SHA256SUMS-android-v2.1.0.txt) · [`SHA256SUMS-v2.txt`](https://github.com/amraliiu88/IranVPN/releases/download/v2.0.0/SHA256SUMS-v2.txt) | SHA-256 checksums for Android `v2.1.0` and Desktop `v2.0.0` |
 
 ---
 
@@ -69,11 +70,11 @@
 - **Bundled `Xray-core v26.12.22` (all platforms):** Alternative engine for `VLESS`, `VMess`, `Trojan`, `Shadowsocks`.
 - **Native OS VPN:** `L2TP/IPsec`, `L2TP`, `SSTP`, `IKEv2/IPsec`, `PPTP` (legacy warning) via Windows RAS, Linux `nmcli`, and macOS `scutil --nc` / `.mobileconfig` (`PPTP` removed in macOS 10.12+; `SSTP` not built into macOS).
 - **Transparent limits:** `ShadowsocksR (SSR)` is unsupported (abandoned since 2017); `Telegram MTProto` is Telegram-only (`tg://proxy`, NOT a system VPN); `NPV Tunnel` imports open `NPVO1`/`NPVT1` only (rejects encrypted `npvs1:`).
-- **Android `minSdk = 29` (Android 10+):** Required by `cc.hev:hev-socks5-tunnel:2.21.0` (`libhev-socks5-tunnel.so` ELF NDK API 29). Android 7/8/9 devices will show `App not installed`. Both `v2.0.0` APKs are signed with **`v1 + v2 + v3`** using the exact same permanent keystore as prior builds.
-- See **[THIRD_PARTY_ENGINES.md](THIRD_PARTY_ENGINES.md)** for upstream versions, licenses, and SHA-256 digests, and **[docs/TEST_REPORT_V2.md](docs/TEST_REPORT_V2.md)** for verified test results (`15/15` Linux live E2E, `10/10` xUnit, `wine64` CLI sanity, Linux upgrade `1.0.4 → 2.0.0`, and honest «آزمایش‌نشده» marks).
+- **Android `v2.1.0` (`minSdk = 24`, Android 7.0–16):** `libhev-socks5-tunnel.so` is now compiled directly from MIT upstream source with **`APP_PLATFORM=android-24` and `16 KB` page alignment (`0x4000`)** across all 4 ABIs (`OpenConnect` requires Android 8.0+ / 64-bit; native `IKEv2` requires Android 11+). All 3 APKs are signed with **`v1 + v2 + v3`** using the exact same permanent keystore as prior builds (`versionCode=4`). See **[docs/ANDROID_TEST_REPORT_V2.1.md](docs/ANDROID_TEST_REPORT_V2.1.md)**.
+- See **[THIRD_PARTY_ENGINES.md](THIRD_PARTY_ENGINES.md)** for upstream versions, licenses, and SHA-256 digests, and **[docs/TEST_REPORT_V2.md](docs/TEST_REPORT_V2.md)** for desktop `v2.0.0` test results.
 
 ### Installation
-- **Android (10+):** Open `IranVPN-Android.apk` (or `IranVPN-Android-arm64-v8a.apk`) to install/upgrade cleanly without losing configs.
+- **Android (7.0+):** Open `IranVPN-Android-arm64-v8a.apk` (`61 MB`, modern 64-bit), `IranVPN-Android-armeabi-v7a.apk` (`47 MB`, older 32-bit), or `IranVPN-Android.apk` (`179 MB`, Universal) to install/upgrade cleanly without losing configs.
 - **Windows:** Match your PC architecture (`IranVPN-Windows-x64-Setup.exe` for standard 64-bit PCs). Installs to `C:\Program Files\IranVPN\` with configs in `data\`, zero CMD windows, and writes `data\install-report.txt`. *(Unsigned installer: click "More info → Run anyway" if SmartScreen prompts.)*
 - **Linux (Ubuntu/Debian):** `sudo apt install ./IranVPN-Linux-amd64.deb` (or `arm64`) — then launch **Iran VPN** from Applications.
 - **macOS:** Open the matching `.dmg`, drag **`Iran VPN.app`** to `/Applications`, then run once: `xattr -dr com.apple.quarantine "/Applications/Iran VPN.app"` (not Apple-notarized).
@@ -95,7 +96,7 @@
 - در **`v2.0.0`** اجرای `msiexec` **کاملاً حذف شد**، نصاب‌های ویندوز برای **`x64`، `ARM64` و `x86` کاملاً تفکیک و تک‌معماری** شدند، **`Wintun 0.14.1`** همراه نصاب قرار گرفت و **OpenVPN (TCP/UDP)، Cisco AnyConnect/OpenConnect و WireGuard** به‌طور پیش‌فرض از **endpointهای داخلی `sing-box 1.14.11`** استفاده می‌کنند (بدون نیاز به TAP/DCO یا نصب Homebrew!).
 - **`Xray-core v26.12.22`** روی ویندوز، لینوکس **و** مک بسته‌بندی شده و با ساختار جدید `settings` مسطح نسخه ۲۶ هماهنگ است.
 - رمزگذاری/خواندن واقعی QR در دسکتاپ با `ZXing.Net` + `SkiaSharp` اضافه شده است.
-- **نتیجه بررسی `App not installed` اندروید:** APK قبلی فقط امضای `v2` داشت و خروجی اولیه Gradle در `v2.0.0` فقط `v3` بود؛ هر دو APK نسخه `v2.0.0` اکنون با کلید دائمی پروژه (`ee9e2904a85f...`) و تمام طرح‌های **`v1 + v2 + v3`** امضا و تراز ۴ و ۱۶ کیلوبایتی شدند (`versionCode=3`). نکته مهم: به‌دلیل نیاز باینری `libhev-socks5-tunnel.so` به **API 29**، حداقل نسخه اندروید **اندروید ۱۰ (`minSdk = 29`)** است و روی اندروید ۷/۸/۹ نصب نمی‌شود.
+- **رفع ریشه‌ای `App not installed` در اندروید `v2.1.0` (`versionCode=4`):** باینری `libhev-socks5-tunnel.so` مستقیماً از سورس رسمی MIT با **`APP_PLATFORM=android-24`** و **تراز `16 KB` (`0x4000`)** برای هر ۴ معماری کامپایل شد و تمام ۱۰ ماژول اندروید به **`minSdk = 24` (اندروید ۷.۰ تا ۱۶)** کاهش یافتند. همچنین حجم APKها حدود **۳۴ مگابایت** کاهش یافت (`arm64-v8a`: `61 MB`، `armeabi-v7a`: `47 MB`، `Universal`: `179 MB`) و هر سه فایل با کلید دائمی پروژه (`ee9e2904a85f...`) و طرح‌های **`v1 + v2 + v3`** امضا شدند. گزارش کامل: [docs/ANDROID_TEST_REPORT_V2.1.md](docs/ANDROID_TEST_REPORT_V2.1.md).
 
 ### امکانات کلیدی حفظ‌شده
 - تم تاریک **OLED `#000000` Liquid Glass مات**، زبان پیش‌فرض **انگلیسی** + **فارسی (RTL)**، صفحه ورود یادبود ۱۸ و ۱۹ دی (*به یاد جاویدنامان وطن*)

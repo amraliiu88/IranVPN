@@ -138,10 +138,12 @@ class OmniTunnelApp : Application() {
     }
 
     private fun createQuotaChannel() {
-        val nm = getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(
-            NotificationChannel(QUOTA_CHANNEL_ID, "Iran VPN Quota Alerts", NotificationManager.IMPORTANCE_DEFAULT)
-        )
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            val nm = getSystemService(NotificationManager::class.java)
+            nm.createNotificationChannel(
+                NotificationChannel(QUOTA_CHANNEL_ID, "Iran VPN Quota Alerts", NotificationManager.IMPORTANCE_DEFAULT)
+            )
+        }
     }
 
     private fun notifyQuota(title: String, text: String) {
@@ -155,6 +157,15 @@ class OmniTunnelApp : Application() {
             getSystemService(NotificationManager::class.java).notify(QUOTA_NOTIF_ID, notif)
         }
     }
+
+    fun vaultExists(): Boolean = vault.exists()
+
+    fun isWeakDevice(): Boolean = runCatching {
+        val am = getSystemService(android.app.ActivityManager::class.java)
+        val memInfo = android.app.ActivityManager.MemoryInfo()
+        am.getMemoryInfo(memInfo)
+        am.isLowRamDevice || memInfo.totalMem in 1L..(3_200_000_000L)
+    }.getOrDefault(false)
 
     companion object {
         private const val QUOTA_CHANNEL_ID = "iranvpn_quota_alerts"

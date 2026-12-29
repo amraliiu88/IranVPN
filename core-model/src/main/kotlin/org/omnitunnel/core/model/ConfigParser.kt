@@ -14,7 +14,6 @@ import kotlinx.serialization.json.jsonPrimitive
 import java.net.URI
 import java.net.URLDecoder
 import java.security.MessageDigest
-import java.util.Base64
 
 enum class ImportStatus {
     IMPORTED,
@@ -1276,7 +1275,7 @@ object ConfigParser {
     private fun decodeBase64Flexible(raw: String): String? = runCatching {
         val cleaned = raw.trim().replace("\\s".toRegex(), "").replace('-', '+').replace('_', '/')
         val padded = cleaned + "=".repeat((4 - cleaned.length % 4) % 4)
-        String(Base64.getDecoder().decode(padded), Charsets.UTF_8)
+        String(Base64Compat.decode(padded), Charsets.UTF_8)
     }.getOrNull()
 
     private fun parseQuery(rawQuery: String?): Map<String, String> {

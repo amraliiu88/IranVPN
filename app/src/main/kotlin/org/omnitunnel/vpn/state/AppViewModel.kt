@@ -130,15 +130,21 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         viewModelScope.launch {
+            val isFirstRun = !app.vaultExists()
             val snap = vault.load()
+            val initPrefs = if (isFirstRun && app.isWeakDevice()) {
+                snap.preferences.copy(matteLowPowerMode = true, reduceMotion = true).also {
+                    vault.savePreferences(it)
+                }
+            } else snap.preferences
             app.updateProfilesCache(snap.profiles)
             _subscriptions.value = snap.subscriptions
-            _prefs.value = snap.preferences
-            _selectedProfileId.value = snap.preferences.selectedProfileId
+            _prefs.value = initPrefs
+            _selectedProfileId.value = initPrefs.selectedProfileId
                 ?: snap.profiles.firstOrNull { it.protocol.isConnectable }?.id
                 ?: snap.profiles.firstOrNull()?.id
 
-            if (snap.preferences.autoConnectOnLaunch) {
+            if (initPrefs.autoConnectOnLaunch) {
                 selectedConnectableProfile()?.let { p ->
                     if (!p.quota.isExhausted && VpnService.prepare(app) == null) {
                         connect(p)

@@ -18,7 +18,7 @@ class SstpEngine : VpnEngine {
         val intent = Intent(context, SstpVpnService::class.java).apply {
             action = SstpVpnService.ACTION_CONNECT
         }
-        context.startForegroundService(intent)
+        androidx.core.content.ContextCompat.startForegroundService(context, intent)
     }
 
     override suspend fun stop(context: Context): Result<Unit> = runCatching {

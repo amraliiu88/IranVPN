@@ -1,6 +1,5 @@
 package org.omnitunnel.core.model
 
-import java.util.Base64
 import java.util.UUID
 
 enum class ValidationErrorCode {
@@ -325,7 +324,7 @@ object ConfigValidator {
                 val padded = clean.replace('-', '+').replace('_', '/').let {
                     it + "=".repeat((4 - it.length % 4) % 4)
                 }
-                Base64.getDecoder().decode(padded)
+                Base64Compat.decode(padded)
             }.getOrNull() ?: return null
             if (decoded.size < 16) return null
             decoded.joinToString("") { "%02x".format(it) }
@@ -351,7 +350,7 @@ object ConfigValidator {
 
     fun isValidBase64Key32(value: String): Boolean {
         val trimmed = value.trim()
-        val decoded = runCatching { Base64.getDecoder().decode(trimmed) }.getOrNull() ?: return false
+        val decoded = runCatching { Base64Compat.decode(trimmed) }.getOrNull() ?: return false
         return decoded.size == 32
     }
 

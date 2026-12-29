@@ -95,4 +95,20 @@ class CoreConfigCheckTest {
         assertTrue("sing-box DNS must hijack-dns", sbHttp.contains("\"action\":\"hijack-dns\""))
         runCheck(singBox, listOf("check", "-c"), sbHttp, "http-full-tunnel")
     }
+
+    @Test
+    fun `ephemeral local SOCKS5 auth passes sing-box 1_14_11 and Xray 26_12_22 checks and Base64Compat roundtrips`() {
+        val sample = "Iran VPN 2.1.0 — تست ۲۴!".toByteArray(Charsets.UTF_8)
+        assertEquals(String(sample, Charsets.UTF_8), String(Base64Compat.decode(Base64Compat.encode(sample)), Charsets.UTF_8))
+        assertEquals(String(sample, Charsets.UTF_8), String(Base64Compat.decode(Base64Compat.encodeUrlNoPad(sample)), Charsets.UTF_8))
+
+        val p = ConfigParser.parseBatch("vless://11111111-2222-3333-4444-555555555555@example.com:443?type=ws&security=tls&sni=example.com&path=/ws#VLESS-Auth").imported.single()
+        val sbJson = SingBoxConfigBuilder.buildClientConfig(p, socksPort = 18083, socksUser = "eph_user", socksPass = "eph_pass_123")
+        assertTrue(sbJson.contains("\"username\":\"eph_user\""))
+        runCheck(singBox, listOf("check", "-c"), sbJson, "singbox-eph-auth")
+
+        val xrJson = XrayConfigBuilder.buildClientConfig(p, socksPort = 18084, socksUser = "eph_user", socksPass = "eph_pass_123")
+        assertTrue(xrJson.contains("\"auth\":\"password\"") && xrJson.contains("\"user\":\"eph_user\""))
+        runCheck(xray, listOf("run", "-test", "-c"), xrJson, "xray-eph-auth")
+    }
 }

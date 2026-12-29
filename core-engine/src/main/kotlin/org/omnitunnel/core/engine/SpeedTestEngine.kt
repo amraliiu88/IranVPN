@@ -23,7 +23,7 @@ import java.net.Socket
 import java.net.URI
 import java.net.URL
 import java.security.SecureRandom
-import java.util.Base64
+import org.omnitunnel.core.model.Base64Compat
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SNIHostName
 import javax.net.ssl.SSLSocket
@@ -1059,7 +1059,7 @@ object SpeedTestEngine {
         }
         val sock = openHttpSocket(host, port, isTls, timeoutMs = 10_000, socksProxy = socksProxy)
         val keyBytes = ByteArray(16).also { rng.nextBytes(it) }
-        val wsKey = Base64.getEncoder().encodeToString(keyBytes)
+        val wsKey = Base64Compat.encode(keyBytes)
         val req = buildString {
             append("GET $path HTTP/1.1\r\n")
             append("Host: $host${if ((isTls && port == 443) || (!isTls && port == 80)) "" else ":$port"}\r\n")

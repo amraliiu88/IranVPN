@@ -15,6 +15,7 @@ import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import hev.htproxy.TProxyService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -28,6 +29,7 @@ import org.omnitunnel.core.engine.DiagnosticLogBuffer
 import org.omnitunnel.core.engine.ProxyProbe
 import org.omnitunnel.core.engine.TunnelPhase
 import org.omnitunnel.core.engine.TunnelStateBus
+import org.omnitunnel.core.model.Base64Compat
 import org.omnitunnel.core.model.Ipv6Mode
 import org.omnitunnel.core.model.LogRedactor
 import org.omnitunnel.core.model.ProtocolType
@@ -41,14 +43,13 @@ import java.io.File
 import java.io.InputStreamReader
 import java.net.ServerSocket
 import java.security.SecureRandom
-import java.util.Base64
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Shared VpnService powering:
  *  - sing-box 1.14.11 (`libsingbox.so`)
  *  - Xray-core v26.12.22 (`libxray.so`)
- *  - Direct SOCKS5 via hev-socks5-tunnel v2.21.0
+ *  - Direct SOCKS5 via source-built hev-socks5-tunnel (API 24+, 16KB aligned)
  *  - External local SOCKS5 bridge (used by :engine-ssh JSch dynamic forward)
  *
  * Provides uniform Split Tunneling, IPv4/IPv6 routing & leak protection, DNS routing,
@@ -62,8 +63,11 @@ class OmniTunnelVpnService : VpnService() {
     private var statsJob: Job? = null
     private var logJob: Job? = null
     private var healthJob: Job? = null
+    private var handoffJob: Job? = null
     private var runtimeDir: File? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    @Volatile
+    private var lastNetworkHandle: Long = -1L
     private var currentProfile: VpnProfile? = null
     private var externalSocksHost: String? = null
     private var externalSocksPort: Int = 0
@@ -108,10 +112,12 @@ class OmniTunnelVpnService : VpnService() {
         }
 
         startForegroundSafely("Connecting...")
-        TunnelStateBus.updateOsVpnFlags(
-            alwaysOn = isAlwaysOn,
-            lockdown = isLockdownEnabled
-        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            TunnelStateBus.updateOsVpnFlags(
+                alwaysOn = isAlwaysOn,
+                lockdown = isLockdownEnabled
+            )
+        }
 
         val pending = PendingTunnelSession.consume()
         if (pending == null) {
@@ -187,12 +193,16 @@ class OmniTunnelVpnService : VpnService() {
                     val port = findFreePort()
                     val apiPort = findFreePort(exclude = port)
                     val secret = generateRandomToken()
+                    val ephUser = generateRandomToken(10)
+                    val ephPass = generateRandomToken(16)
                     val configJson = SingBoxConfigBuilder.buildClientConfig(
                         profile = profile,
                         socksPort = port,
                         clashApiPort = apiPort,
                         clashSecret = secret,
-                        logLevel = "warn"
+                        logLevel = "warn",
+                        socksUser = ephUser,
+                        socksPass = ephPass
                     )
                     val cfgFile = writePrivateFile("singbox.json", configJson)
                     val bin = resolveNativeBinary("libsingbox.so")
@@ -201,17 +211,24 @@ class OmniTunnelVpnService : VpnService() {
                         .redirectErrorStream(true)
                         .start()
                     streamProcessLogs("sing-box", coreProcess!!)
-                    waitForLocalPort(port, 4500L)
+                    waitForLocalPort(port, 10_000L)
                     socksHost = "127.0.0.1"
                     socksPort = port
-                    socksUser = ""
-                    socksPass = ""
+                    socksUser = ephUser
+                    socksPass = ephPass
                     enableUdp = profile.protocol.supportsUdp
                 }
 
                 PendingTunnelSession.Mode.XRAY -> {
                     val port = findFreePort()
-                    val configJson = XrayConfigBuilder.buildClientConfig(profile = profile, socksPort = port)
+                    val ephUser = generateRandomToken(10)
+                    val ephPass = generateRandomToken(16)
+                    val configJson = XrayConfigBuilder.buildClientConfig(
+                        profile = profile,
+                        socksPort = port,
+                        socksUser = ephUser,
+                        socksPass = ephPass
+                    )
                     val cfgFile = writePrivateFile("xray.json", configJson)
                     val bin = resolveNativeBinary("libxray.so")
                     DiagnosticLogBuffer.info(TAG, "Starting Xray-core v26.12.22 for ${profile.protocol.displayName}")
@@ -219,11 +236,11 @@ class OmniTunnelVpnService : VpnService() {
                         .redirectErrorStream(true)
                         .start()
                     streamProcessLogs("xray", coreProcess!!)
-                    waitForLocalPort(port, 4500L)
+                    waitForLocalPort(port, 10_000L)
                     socksHost = "127.0.0.1"
                     socksPort = port
-                    socksUser = ""
-                    socksPass = ""
+                    socksUser = ephUser
+                    socksPass = ephPass
                     enableUdp = profile.protocol.supportsUdp
                 }
             }
@@ -266,14 +283,29 @@ class OmniTunnelVpnService : VpnService() {
                     password = socksPass
                 )
             )
-            TunnelStateBus.setPhase(TunnelPhase.CONNECTED)
-            updateNotification("Connected · ${profile.protocol.shortBadge} · ${profile.name}")
-            DiagnosticLogBuffer.info(
-                TAG,
-                "FullTunnel=${!profile.common.bypassLan} active via $engineLabel (MTU=${profile.common.mtu}, IPv6=${profile.common.ipv6Mode}, UDP=$enableUdp, MapDNS=$useMapDns, KillSwitch=${profile.common.killSwitchHold})"
-            )
+            // Verify real outbound tunnel connectivity before declaring CONNECTED (never fake green!)
+            TunnelStateBus.setPhase(TunnelPhase.PREPARING)
+            updateNotification("Verifying tunnel · ${profile.name}")
+            val verifiedIp = fetchExitIpThroughTunnel(socksHost, socksPort, socksUser, socksPass)
+            if (verifiedIp != null) {
+                TunnelStateBus.updateExitIp(verifiedIp)
+                TunnelStateBus.setPhase(TunnelPhase.CONNECTED)
+                updateNotification("Connected · ${profile.protocol.shortBadge} · ${profile.name}")
+                DiagnosticLogBuffer.info(
+                    TAG,
+                    "Verified FullTunnel=${!profile.common.bypassLan} via $engineLabel (exit=$verifiedIp, MTU=${profile.common.mtu}, IPv6=${profile.common.ipv6Mode}, UDP=$enableUdp, MapDNS=$useMapDns)"
+                )
+            } else {
+                // Keep tunnel running (in case api.ipify.org is blocked on the server/exit) but warn honestly!
+                TunnelStateBus.setPhase(TunnelPhase.CONNECTED, "Tunnel up — exit IP check unverified")
+                updateNotification("Connected (unverified IP) · ${profile.name}")
+                DiagnosticLogBuffer.warn(
+                    TAG,
+                    "Local TUN+proxy active via $engineLabel, but api.ipify.org probe did not respond. Verify server credentials/connectivity."
+                )
+            }
 
-            startStatsPolling(socksHost, socksPort, socksUser, socksPass)
+            startStatsPolling(socksHost, socksPort, socksUser, socksPass, skipInitialIp = verifiedIp != null)
             startHealthMonitor(profile, socksHost, socksPort)
         } catch (ex: Exception) {
             val safeErr = LogRedactor.redact(ex.message ?: ex.javaClass.simpleName)
@@ -378,6 +410,15 @@ class OmniTunnelVpnService : VpnService() {
     ): String {
         val ipv6Enabled = profile.common.ipv6Mode == Ipv6Mode.ENABLED
         val udpMode = if (enableUdp) "udp" else "tcp"
+        val isLowRam = runCatching {
+            val am = getSystemService(android.app.ActivityManager::class.java)
+            val mi = android.app.ActivityManager.MemoryInfo()
+            am.getMemoryInfo(mi)
+            am.isLowRamDevice || mi.totalMem in 1L..(3_200_000_000L)
+        }.getOrDefault(false)
+        val stackSize = if (isLowRam) 49152 else 81920
+        val tcpBuf = if (isLowRam) 32768 else 65536
+        val maxSessions = if (isLowRam) 256 else 1024
         return buildString {
             appendLine("tunnel:")
             appendLine("  name: tun0")
@@ -400,10 +441,11 @@ class OmniTunnelVpnService : VpnService() {
             appendLine("  port: 53")
             appendLine("  network: 198.18.0.0")
             appendLine("  netmask: 255.254.0.0")
-            appendLine("  cache-size: 10000")
+            appendLine("  cache-size: ${if (isLowRam) 4096 else 10000}")
             appendLine("misc:")
-            appendLine("  task-stack-size: 81920")
-            appendLine("  tcp-buffer-size: 65536")
+            appendLine("  task-stack-size: $stackSize")
+            appendLine("  tcp-buffer-size: $tcpBuf")
+            appendLine("  max-session-count: $maxSessions")
             appendLine("  connect-timeout: 5000")
             appendLine("  read-write-timeout: 60000")
             appendLine("  log-level: warn")
@@ -414,14 +456,15 @@ class OmniTunnelVpnService : VpnService() {
         socksHost: String,
         socksPort: Int,
         socksUser: String,
-        socksPass: String
+        socksPass: String,
+        skipInitialIp: Boolean = false
     ) {
         statsJob?.cancel()
         val connectedAt = System.currentTimeMillis()
         statsJob = scope.launch {
-            // Query real exit IP strictly THROUGH the local SOCKS5 tunnel (never direct, never fabricated!)
+            // Query real exit IP strictly THROUGH the local SOCKS5 tunnel if not already verified
             val activeProfile = currentProfile
-            if (activeProfile != null) {
+            if (activeProfile != null && !skipInitialIp) {
                 launch {
                     val ip = fetchExitIpThroughTunnel(socksHost, socksPort, socksUser, socksPass)
                     if (ip != null) TunnelStateBus.updateExitIp(ip)
@@ -663,6 +706,7 @@ class OmniTunnelVpnService : VpnService() {
         val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         val req = NetworkRequest.Builder()
             .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
             .build()
         val cb = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
@@ -674,10 +718,30 @@ class OmniTunnelVpnService : VpnService() {
                     else -> "Network"
                 }
                 TunnelStateBus.updateNetworkLabel(label)
+                val handle = network.networkHandle
+                val prev = lastNetworkHandle
+                lastNetworkHandle = handle
+                // Seamless reconnect when switching between Wi-Fi <-> Cellular while connected
+                val profile = currentProfile
+                val last = PendingTunnelSession.lastSession
+                if (prev != -1L && prev != handle && isServiceRunning && !userRequestedStop.get() &&
+                    profile?.common?.autoReconnect == true && last != null
+                ) {
+                    handoffJob?.cancel()
+                    handoffJob = scope.launch {
+                        delay(1200L)
+                        if (isServiceRunning && !userRequestedStop.get()) {
+                            DiagnosticLogBuffer.info(TAG, "Network changed to $label — refreshing tunnel sockets")
+                            startPipeline(last, preserveHoldOnStart = profile.common.killSwitchHold)
+                        }
+                    }
+                }
             }
 
             override fun onLost(network: Network) {
-                TunnelStateBus.updateNetworkLabel("Offline")
+                if (network.networkHandle == lastNetworkHandle) {
+                    TunnelStateBus.updateNetworkLabel("Offline")
+                }
             }
         }
         networkCallback = cb
@@ -685,22 +749,26 @@ class OmniTunnelVpnService : VpnService() {
     }
 
     private fun unregisterNetworkMonitor() {
+        handoffJob?.cancel()
+        handoffJob = null
         val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         networkCallback?.let { runCatching { cm.unregisterNetworkCallback(it) } }
         networkCallback = null
     }
 
     private fun createChannel() {
-        val nm = getSystemService(NotificationManager::class.java)
-        val channel = NotificationChannel(
-            CHANNEL_ID,
-            "Iran VPN VPN",
-            NotificationManager.IMPORTANCE_LOW
-        ).apply {
-            description = "Active VPN tunnel status and controls"
-            setShowBadge(false)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val nm = getSystemService(NotificationManager::class.java)
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                "Iran VPN Tunnel",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "Active VPN tunnel status and controls"
+                setShowBadge(false)
+            }
+            nm.createNotificationChannel(channel)
         }
-        nm.createNotificationChannel(channel)
     }
 
     private fun buildNotification(text: String): Notification {
@@ -759,10 +827,10 @@ class OmniTunnelVpnService : VpnService() {
         return 10808
     }
 
-    private fun generateRandomToken(): String {
-        val b = ByteArray(18)
+    private fun generateRandomToken(byteLen: Int = 18): String {
+        val b = ByteArray(byteLen)
         SecureRandom().nextBytes(b)
-        return Base64.getUrlEncoder().withoutPadding().encodeToString(b)
+        return Base64Compat.encodeUrlNoPad(b)
     }
 
     private fun escapeYaml(value: String): String = value.replace("'", "''")
@@ -784,7 +852,7 @@ class OmniTunnelVpnService : VpnService() {
 
         fun startService(context: Context) {
             val intent = Intent(context, OmniTunnelVpnService::class.java).apply { action = ACTION_START_PENDING }
-            context.startForegroundService(intent)
+            ContextCompat.startForegroundService(context, intent)
         }
 
         fun stopService(context: Context) {
