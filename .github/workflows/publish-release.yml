@@ -1,0 +1,48 @@
+name: Publish Android v2.1.0 Pre-release Assets
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/publish-release.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: v2.1.0-android
+    steps:
+      - name: Download verified Android v2.1.0 APKs and upload to GitHub Pre-release
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/rel && cd /tmp/rel
+
+          dl() {
+            local name="$1" id="$2" expected="$3"
+            echo "Downloading $name ($id)..."
+            curl -fSL --retry 4 --retry-delay 3 \
+              -o "$name" \
+              "https://drive.usercontent.google.com/download?id=${id}&export=download&confirm=t"
+            local actual
+            actual=$(sha256sum "$name" | awk '{print $1}')
+            echo "SHA256 $name: $actual (expected $expected)"
+            test "$actual" = "$expected"
+            echo "$actual  $name" >> SHA256SUMS-android-v2.1.0.txt
+          }
+
+          : > SHA256SUMS-android-v2.1.0.txt
+          dl "IranVPN-Android.apk" "1n3p9Rtsuvrc9elUvWW-w8dOISZF9sRQm" "6fa9b346c44feafbc0578e57759ed5fa14875d40d97d24b51e35e21317ec781a"
+          dl "IranVPN-Android-arm64-v8a.apk" "19NVSvUTebB9gorjTQijw2g4RQineIgSj" "20450d6bce49f1126aa3c850c7f0abf613a235999d979bdbf07d43b2bf20c00f"
+          dl "IranVPN-Android-armeabi-v7a.apk" "1Zx-0z8QDuJ20VJHRKWNENS_Lk4N9hOoH" "b8ee7aa06ff36fd32ff2d9fe6ac0642e6068f6e677303c234ca4773da2adfb16"
+
+          ls -lh
+          gh release upload "$TAG" --repo "${{ github.repository }}" --clobber \
+            IranVPN-Android.apk \
+            IranVPN-Android-arm64-v8a.apk \
+            IranVPN-Android-armeabi-v7a.apk \
+            SHA256SUMS-android-v2.1.0.txt
+          # Keep v2.1.0-android strictly as Pre-release (do NOT mark --latest!)
