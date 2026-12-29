@@ -9,93 +9,100 @@
 
 **Created by [Amirali Jebelli](https://github.com/amraliiu88)**
 
+> **Pre-release `v2.0.0` Notice:** Download buttons below point directly to the **`v2.0.0` Pre-release** (clean-slate `desktop-v2/` rewrite + re-signed Android `v2.0.0`). `v1.0.3` remains marked `Latest` until real Windows 10/11, macOS, and physical Android device testing is confirmed. See **[docs/TEST_REPORT_V2.md](docs/TEST_REPORT_V2.md)** for exact verified results and untested items.
+
 <br/>
 
-<!-- Direct-Download Buttons (downloads straight from GitHub Releases CDN with zero redirect or extra page!) -->
-<a href="https://github.com/amraliiu88/IranVPN/releases/latest/download/IranVPN-Android.apk">
-  <img src="https://img.shields.io/badge/Android-Download_APK-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="Download Android APK" height="44" />
+<!-- Direct-Download Buttons (v2.0.0 Pre-release CDN — zero redirect, zero Drive links) -->
+<a href="https://github.com/amraliiu88/IranVPN/releases/download/v2.0.0/IranVPN-Android.apk">
+  <img src="https://img.shields.io/badge/Android-v2.0.0_Universal_APK-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="Download Android APK" height="44" />
 </a>
 &nbsp;
-<a href="https://github.com/amraliiu88/IranVPN/releases/latest/download/IranVPN-Windows-Setup.exe">
-  <img src="https://img.shields.io/badge/Windows-Download_Setup-0078D4?style=for-the-badge&logo=windows11&logoColor=white" alt="Download Windows Installer" height="44" />
+<a href="https://github.com/amraliiu88/IranVPN/releases/download/v2.0.0/IranVPN-Windows-x64-Setup.exe">
+  <img src="https://img.shields.io/badge/Windows_x64-v2.0.0_Setup-0078D4?style=for-the-badge&logo=windows11&logoColor=white" alt="Download Windows x64 Installer" height="44" />
 </a>
 &nbsp;
-<a href="https://github.com/amraliiu88/IranVPN/releases/latest/download/IranVPN-Linux.deb">
-  <img src="https://img.shields.io/badge/Linux-Download_DEB-FCC624?style=for-the-badge&logo=linux&logoColor=black" alt="Download Linux DEB" height="44" />
+<a href="https://github.com/amraliiu88/IranVPN/releases/download/v2.0.0/IranVPN-Linux-amd64.deb">
+  <img src="https://img.shields.io/badge/Linux_amd64-v2.0.0_DEB-FCC624?style=for-the-badge&logo=linux&logoColor=black" alt="Download Linux DEB" height="44" />
 </a>
 &nbsp;
-<a href="https://github.com/amraliiu88/IranVPN/releases/latest/download/IranVPN-macOS.zip">
-  <img src="https://img.shields.io/badge/macOS-Download_App-000000?style=for-the-badge&logo=apple&logoColor=white" alt="Download macOS App" height="44" />
+<a href="https://github.com/amraliiu88/IranVPN/releases/download/v2.0.0/IranVPN-macOS-arm64.dmg">
+  <img src="https://img.shields.io/badge/macOS_Apple_Silicon-v2.0.0_DMG-000000?style=for-the-badge&logo=apple&logoColor=white" alt="Download macOS ARM64 DMG" height="44" />
 </a>
 
-<sub>Each button triggers a direct download — 1 universal file per operating system, native GUI windows everywhere (no terminal, no browser UI).</sub>
+<sub>Pure single-architecture native installers (zero `msiexec 1603`, zero CMD/terminal/browser UI). Other architectures listed in the table below.</sub>
 
 </div>
 
 ---
 
+## All `v2.0.0` Pre-release Downloads
+
+| Platform & Arch | Direct Download | Notes |
+| --- | --- | --- |
+| **Android (Universal, API 29+)** | [`IranVPN-Android.apk`](https://github.com/amraliiu88/IranVPN/releases/download/v2.0.0/IranVPN-Android.apk) | `arm64-v8a`, `armeabi-v7a`, `x86_64`, `x86` · `v1+v2+v3` signed (`versionCode=3`, **Android 10+**) |
+| **Android (`arm64-v8a`, API 29+)** | [`IranVPN-Android-arm64-v8a.apk`](https://github.com/amraliiu88/IranVPN/releases/download/v2.0.0/IranVPN-Android-arm64-v8a.apk) | Smaller 64-bit-only APK · `v1+v2+v3` signed (**Android 10+**) |
+| **Windows `x64` (most PCs)** | [`IranVPN-Windows-x64-Setup.exe`](https://github.com/amraliiu88/IranVPN/releases/download/v2.0.0/IranVPN-Windows-x64-Setup.exe) | Pure `PE32+ x86-64` NSIS installer (zero `msiexec`, offline engines + `Wintun 0.14.1` + optional `TAP/DCO`) |
+| **Windows `ARM64`** | [`IranVPN-Windows-ARM64-Setup.exe`](https://github.com/amraliiu88/IranVPN/releases/download/v2.0.0/IranVPN-Windows-ARM64-Setup.exe) | Pure `Aarch64` (`openconnect.exe` optional fallback runs via Win11 x64 emulation) |
+| **Windows `x86` (32-bit OS only)** | [`IranVPN-Windows-x86-Setup.exe`](https://github.com/amraliiu88/IranVPN/releases/download/v2.0.0/IranVPN-Windows-x86-Setup.exe) | Pure `PE32 Intel 80386`; blocks running on 64-bit Windows |
+| **Linux `amd64`** | [`IranVPN-Linux-amd64.deb`](https://github.com/amraliiu88/IranVPN/releases/download/v2.0.0/IranVPN-Linux-amd64.deb) | Debian/Ubuntu `x86_64` · upgrades cleanly from `1.0.4` |
+| **Linux `arm64`** | [`IranVPN-Linux-arm64.deb`](https://github.com/amraliiu88/IranVPN/releases/download/v2.0.0/IranVPN-Linux-arm64.deb) | Debian/Ubuntu `aarch64` |
+| **macOS Apple Silicon (`arm64`)** | [`IranVPN-macOS-arm64.dmg`](https://github.com/amraliiu88/IranVPN/releases/download/v2.0.0/IranVPN-macOS-arm64.dmg) | ISO9660/RockRidge/Joliet `.dmg` (preserves full DLL names & `/Applications` symlink) |
+| **macOS Intel (`x64`)** | [`IranVPN-macOS-x64.dmg`](https://github.com/amraliiu88/IranVPN/releases/download/v2.0.0/IranVPN-macOS-x64.dmg) | Intel `x86_64` `.dmg` |
+| **Checksums** | [`SHA256SUMS-v2.txt`](https://github.com/amraliiu88/IranVPN/releases/download/v2.0.0/SHA256SUMS-v2.txt) | SHA-256 checksums for all 9 binaries |
+
+---
+
 ## English Overview
 
-**Iran VPN** is a standalone, free, open-source native VPN client with an **OLED `#000000` frosted-matte Liquid Glass** UI, **English (default)** and **Persian (RTL)** languages, **AES-256-GCM** encrypted local vault, zero telemetry, and a resilient multi-provider **in-app Speed Test** that works even when the VPN is disconnected.
+**Iran VPN `v2.0.0`** introduces a clean-slate modular desktop rewrite in **`desktop-v2/`** (`IranVPN.Core`, `IranVPN.Platform`, `IranVPN.Engines`, `IranVPN.App`, `IranVPN.Tests`), built with **.NET + Avalonia 11.2.5**, preserving the **OLED `#000000` frosted-matte Liquid Glass** UI, **English (default)** and **Persian (RTL)**, **AES-256-GCM** encrypted local vault with `.bak` recovery, zero telemetry, and a resilient multi-provider **in-app Speed Test**.
 
-### Single Installable File Per Platform
-| Platform | Direct File | Details & Architectures |
-| --- | --- | --- |
-| **Android** | `IranVPN-Android.apk` | **One universal APK** (`arm64-v8a`, `armeabi-v7a`, `x86_64`, `x86`, Android 10+) |
-| **Windows** | `IranVPN-Windows-Setup.exe` | **Real graphical NSIS installer** (x64 + x86 + ARM64 native auto-detect). Installs to `C:\Program Files\IranVPN\`, stores configs inside `C:\Program Files\IranVPN\data\`, adds Desktop + Start Menu shortcuts & Uninstaller, pinnable to Taskbar. **Zero CMD window, zero browser.** |
-| **Linux** | `IranVPN-Linux.deb` | **Native Debian/Ubuntu package** (`amd64`). Installs to `/opt/iranvpn/`, adds Application launcher icon & `/usr/bin/iranvpn`, pinnable to dock. **Zero terminal window, zero browser.** |
-| **macOS** | `IranVPN-macOS.zip` | **Native `Iran VPN.app` bundle** with Mach-O Universal 2 launcher (**Apple Silicon `arm64` + Intel `x86_64`**), native `.icns` icon, pinnable to Dock. **Zero Terminal window, zero browser.** |
+### Why `v1.0.3` Previously Showed `msiexec 1603` — Fixed in `v2.0.0`
+- Earlier `README.md` buttons pointed to `releases/latest/download/IranVPN-Windows-Setup.exe`, which still served **`v1.0.3`** (with the broken `IsWow64Process2` + `msiexec 1603` installer).
+- **`v2.0.0` eliminates `msiexec` completely**, separates Windows into **pure single-architecture installers (`x64`, `ARM64`, `x86`)**, bundles **`Wintun 0.14.1`**, and switches **OpenVPN (TCP/UDP)**, **Cisco AnyConnect / OpenConnect**, and **WireGuard** to default to **`sing-box 1.14.11` built-in endpoints** (no TAP/DCO/Homebrew required for default connections!).
+- Optional native **OpenVPN `2.7.10`**, **TAP-Windows6 `9.27.0`**, **ovpn-dco `2.8.15.0`**, and **OpenConnect `v9.12`** remain bundled inside Windows installers via direct `pnputil.exe` deployment.
+- **Xray-core `v26.12.22`** (now bundled on Windows, Linux, **and** macOS!) is updated to Xray 26.x's flat outbound `settings` schema.
+- Real QR encode/decode added on desktop via `ZXing.Net` + `SkiaSharp`.
 
-### Key Features
-- **Native Desktop GUI (`desktop-avalonia/`):** Built with **.NET 10 + Avalonia 11** (`WinExe` subsystem on Windows, native X11/Skia on Linux, native Cocoa/Skia on macOS) with **multi-engine native backends** (all hidden, zero CMD/terminal windows):
-  - **`sing-box 1.14.11` (bundled on all OSes):** VLESS (`REALITY`, `XTLS`, `WS`, `gRPC`, `HTTPUpgrade`), VMess, Trojan, Shadowsocks, Hysteria 2, TUIC v5, WireGuard, SSH Tunnel, SOCKS5, HTTP Proxy.
-  - **`OpenVPN 2.7.10` (`OpenVpnEngine`):** Completely bundled offline on Windows inside `core\openvpn\` (`openvpn.exe`, OpenSSL 3.6.5 DLLs, `legacy.dll`, `tapctl.exe`, `ovpn-dco 2.8.15.0`, and official Microsoft-signed **`TAP-Windows6 9.27.0`** driver + `devcon.exe` matching the true OS architecture via NSIS `${IsNativeARM64}`/`${IsNativeAMD64}`). Installs drivers directly with `pnputil.exe` (eliminating `msiexec` error `1603`) + 3-tier adapter creation (`tapctl` → `devcon`) and one-click **Settings → Repair Dependencies** — also verifies PE architectures via `ReadPeArch()` against OS architecture and checks Windows Registry (`HKLM\SOFTWARE\OpenVPN`). Uses system `openvpn` on Linux (`Recommends: openvpn`) & Homebrew on macOS.
-  - **`Xray-core v26.12.22` (bundled offline on Windows):** `xray.exe` + `geoip.dat` + `geosite.dat` verified against upstream `.dgst` SHA-256; ready alongside `sing-box 1.14.11`.
-  - **Native OS VPN (`OsVpnEngine`):** `L2TP/IPsec`, `L2TP`, `SSTP`, `IKEv2/IPsec`, and `PPTP` run natively on Windows 10/11 (`Add-VpnConnection` + `rasdial`), Linux (`nmcli` with matching NetworkManager plugin), and macOS (`scutil --nc` for L2TP/IKEv2; Apple removed PPTP from macOS 10.12+).
-  - **`Cisco OpenConnect v9.12` (`OpenConnectEngine`):** Bundled offline on Windows (`openconnect.exe` + GnuTLS/Wintun DLLs + `vpnc-script-win.js`) with password sent strictly via `--passwd-on-stdin` / single-use zeroed file (zero argv/log exposure). See [THIRD_PARTY_ENGINES.md](THIRD_PARTY_ENGINES.md) for all versions, licenses & hashes.
-  - **Transparent legacy handling:** `MTProto` launches directly in native Telegram (`tg://proxy`, Telegram-only); `ShadowsocksR (SSR)` is honestly marked unsupported (abandoned upstream since 2017); encrypted `npvs1:` containers are rejected honestly.
-- **Android Native Engines:** Integrates `sing-box`, Xray-core `v26.12.22`, `wireguard-android`, `ics-openvpn`, `OpenConnect`, `IKEv2/IPsec` (API 30+), and `SSTP`.
-- **Unified Configs Tab & Clipboard-First Import:** Exact 16-family picker (`☰` left manage-all menu, `+` right add button), auto-detect URI / Base64 / JSON / `.conf` / `.ovpn` / `t.me/proxy` / `t.me/socks` / HTTPS subscriptions (`Subscription-Userinfo`), duplicate detection, Simple vs Advanced edit, and Revert.
-- **Complete Protocol Credential Forms:** All 19 protocols ask for required credentials (`Server`, `Username`, `Password` with Show/Hide, `IPsec PSK`, `UUID`, keys, `Secret`) directly in **Simple Mode**, keep sensible defaults (`Port`, `MTU`, `DNS`, `Transport`, `TLS`, `SNI`) inside **Advanced Mode**, and automatically prompt for missing credentials when importing `.ovpn` (`auth-user-pass`) or OS-VPN URIs (`l2tp://`, `sstp://`, `ikev2://`, `openconnect://`, `pptp://`, `ssh://`).
-- **Responsive Widescreen & Tablet UI:** Desktop adapts automatically across compact (`< 720px` floating bottom bar), wide (`720–1219px` left sidebar rail + 2-col dashboard & 2-col configs), and ultrawide (`>= 1220px` 3-col configs). Android adapts automatically to tablets, foldables, and landscape (`>= 600dp` 2-col Home + adaptive Configs grid).
-- **Per-Profile Data Usage Limit:** Independent local `GB`/`GiB` quota, warning threshold, auto-stop (with Kill Switch hold), manual reset, strictly separate from server-reported subscription quota.
-- **Resilient In-App Speed Test:** Auto-cascades `M-Lab NDT7` (with explicit consent) → `Cloudflare Edge HTTPS` → `CacheFly Anycast CDN` → `OVH Proof`. Works on any internet connection including when VPN is off, and routes strictly through the active VPN tunnel when connected. No proprietary commercial Ookla SDK is used.
-- **Privacy & Security:** AES-256-GCM encryption (Android Keystore on Android), log redaction stripping secrets/UUIDs/passwords, `0600` temp auth files securely zeroed on disconnect, strict TLS verification by default, IPv6/DNS leak protection & Kill Switch hold. *Note: A VPN does not hide GPS, location permissions, cookies, or browser fingerprinting.*
+### Protocol Support & Honest Limits
+- **Bundled `sing-box 1.14.11` (all platforms):** `VLESS` (`REALITY`/`XTLS`/`XHTTP`), `VMess`, `Trojan`, `Shadowsocks`, `Hysteria v1`, `Hysteria 2`, `TUIC v5`, `OpenVPN` (TCP/UDP), `Cisco AnyConnect / OpenConnect`, `WireGuard`, `SSH Tunnel`, `SOCKS4/4a`, `SOCKS5`, `HTTP/HTTPS Proxy`.
+- **Bundled `Xray-core v26.12.22` (all platforms):** Alternative engine for `VLESS`, `VMess`, `Trojan`, `Shadowsocks`.
+- **Native OS VPN:** `L2TP/IPsec`, `L2TP`, `SSTP`, `IKEv2/IPsec`, `PPTP` (legacy warning) via Windows RAS, Linux `nmcli`, and macOS `scutil --nc` / `.mobileconfig` (`PPTP` removed in macOS 10.12+; `SSTP` not built into macOS).
+- **Transparent limits:** `ShadowsocksR (SSR)` is unsupported (abandoned since 2017); `Telegram MTProto` is Telegram-only (`tg://proxy`, NOT a system VPN); `NPV Tunnel` imports open `NPVO1`/`NPVT1` only (rejects encrypted `npvs1:`).
+- **Android `minSdk = 29` (Android 10+):** Required by `cc.hev:hev-socks5-tunnel:2.21.0` (`libhev-socks5-tunnel.so` ELF NDK API 29). Android 7/8/9 devices will show `App not installed`. Both `v2.0.0` APKs are signed with **`v1 + v2 + v3`** using the exact same permanent keystore as prior builds.
+- See **[THIRD_PARTY_ENGINES.md](THIRD_PARTY_ENGINES.md)** for upstream versions, licenses, and SHA-256 digests, and **[docs/TEST_REPORT_V2.md](docs/TEST_REPORT_V2.md)** for verified test results (`15/15` Linux live E2E, `10/10` xUnit, `wine64` CLI sanity, Linux upgrade `1.0.4 → 2.0.0`, and honest «آزمایش‌نشده» marks).
 
 ### Installation
-- **Android:** Open `IranVPN-Android.apk` and install (universal build works on all Android phones/tablets/emulators).
-- **Windows:** Run `IranVPN-Windows-Setup.exe` (Admin UAC prompt for `Program Files`, writable `data\` ACL, true OS architecture detection, and direct offline `pnputil.exe` install of Microsoft-signed `TAP-Windows6 9.27.0` + `ovpn-dco 2.8.15.0` drivers). Pin **Iran VPN** to Taskbar/Start Menu from its shortcut. *(Unsigned installer: click "More info → Run anyway" on SmartScreen if prompted.)*
-- **Linux (Ubuntu/Debian):** `sudo apt install ./IranVPN-Linux.deb` (also pulls recommended `openvpn` and `openconnect`) — then launch **Iran VPN** from your Applications menu!
-- **macOS:** Unzip `IranVPN-macOS.zip`, move **`Iran VPN.app`** to `/Applications`, then run once: `xattr -dr com.apple.quarantine "/Applications/Iran VPN.app"` (since it is not Apple-notarized), and open it from Applications/Dock. *(For OpenVPN/OpenConnect on macOS: `brew install openvpn openconnect`.)*
+- **Android (10+):** Open `IranVPN-Android.apk` (or `IranVPN-Android-arm64-v8a.apk`) to install/upgrade cleanly without losing configs.
+- **Windows:** Match your PC architecture (`IranVPN-Windows-x64-Setup.exe` for standard 64-bit PCs). Installs to `C:\Program Files\IranVPN\` with configs in `data\`, zero CMD windows, and writes `data\install-report.txt`. *(Unsigned installer: click "More info → Run anyway" if SmartScreen prompts.)*
+- **Linux (Ubuntu/Debian):** `sudo apt install ./IranVPN-Linux-amd64.deb` (or `arm64`) — then launch **Iran VPN** from Applications.
+- **macOS:** Open the matching `.dmg`, drag **`Iran VPN.app`** to `/Applications`, then run once: `xattr -dr com.apple.quarantine "/Applications/Iran VPN.app"` (not Apple-notarized).
 
 ### Build from Source
-- **Android** (JDK 21, Gradle 8.8+, Android SDK 35): download [`android-native-libs-v1.0.0.tar.gz`](https://github.com/amraliiu88/IranVPN/releases/latest/download/android-native-libs-v1.0.0.tar.gz) and extract it into the repo root, then run `gradle :core-model:test :core-engine:testDebugUnitTest :app:assembleRelease`. Checksums: [`SHA256SUMS.txt`](https://github.com/amraliiu88/IranVPN/releases/latest/download/SHA256SUMS.txt).
-- **Desktop Native Installers** (.NET 10 SDK, Go 1.22+, NSIS `makensis`, `dpkg-deb`, Python 3, `sing-box 1.14.11` binaries in `.cache-engines/desktop/bins/`): `python3 scripts/package_desktop_native.py all`
+- **Android** (JDK 21, Gradle 8.8+, Android SDK 35): extract [`android-native-libs-v1.0.0.tar.gz`](https://github.com/amraliiu88/IranVPN/releases/download/v2.0.0/android-native-libs-v1.0.0.tar.gz) into repo root, then run `gradle :core-model:test :core-engine:testDebugUnitTest :app:assembleRelease`.
+- **Desktop `v2.0.0` (`desktop-v2/`):** `dotnet test desktop-v2/tests/IranVPN.Tests/IranVPN.Tests.csproj` and `python3 desktop-v2/installer/package_v2_all.py all` (requires NSIS `makensis`, `dpkg-deb`, `xorriso`, and official upstream engines cached under `.cache-engines/desktop/`).
 
 ---
 
 ## معرفی فارسی
 
-**ایران وی‌پی‌ان (Iran VPN)** یک کلاینت رایگان، مستقل و متن‌باز **کاملاً بومی (Native GUI)** برای **اندروید، ویندوز، لینوکس و مک** است. دیگر **هیچ پنجره CMD، ترمینال یا مرورگری باز نمی‌شود** و هر سیستم‌عامل یک فایل نصب مستقیم و کامل دارد:
+**نسخه آزمایشی پیش‌انتشار (`Pre-release`) `v2.0.0` ایران وی‌پی‌ان** شامل بازنویسی کامل و ماژولار دسکتاپ در پوشه **`desktop-v2/`** و بازسازی و امضای مجدد نسخه **اندروید `v2.0.0`** است.
 
-| سیستم‌عامل | فایل دانلود مستقیم | توضیحات |
-| --- | --- | --- |
-| **اندروید** | `IranVPN-Android.apk` | **فقط یک APK یونیورسال** سازگار با تمام معماری‌های اندروید (`arm64-v8a`، `armeabi-v7a`، `x86_64`، `x86`) |
-| **ویندوز** | `IranVPN-Windows-Setup.exe` | **نصاب گرافیکی واقعی (NSIS)** برای `x64`، `x86` و `ARM64`؛ نصب در `C:\Program Files\IranVPN\`، ذخیره کانفیگ‌ها در پوشه داخلی `data\`، میانبر دسکتاپ و منوی استارت، قابلیت Pin به Taskbar و حذف‌کننده (Uninstaller) |
-| **لینوکس** | `IranVPN-Linux.deb` | **پکیج نصبی `.deb`**؛ نصب در `/opt/iranvpn/` همراه با آیکون برنامه در منوی Applications و قابلیت Pin به داک |
-| **مک** | `IranVPN-macOS.zip` | **اپ بومی `Iran VPN.app`** (باینری Universal 2 برای Apple Silicon و Intel)، آیکون `.icns` و اجرای مستقیم بدون ترمینال |
+> **توضیح مهم و صادقانه:** از آنجا که در محیط ساخت لینوکس، دستگاه واقعی ویندوز ۱۰/۱۱، مک و گوشی اندروید فیزیکی در دسترس نیست، نسخه `v2.0.0` به‌صورت **`Pre-release`** منتشر شده و تا تأیید روی دستگاه واقعی، نسخه `v1.0.3` به‌عنوان `Latest` باقی می‌ماند. جزئیات کامل تست‌های واقعی و موارد «آزمایش‌نشده» در **[docs/TEST_REPORT_V2.md](docs/TEST_REPORT_V2.md)** آمده است.
 
-### ویژگی‌های اصلی
-- طراحی **OLED `#000000` Liquid Glass مات** (بدون تداخل متن‌ها)، زبان پیش‌فرض **انگلیسی** و پشتیبانی کامل از **فارسی (RTL)** در تنظیمات.
-- **صفحه ورود یادبود ۱۸ و ۱۹ دی** (*به یاد جاویدنامان وطن*) که فقط هنگام اجرای کامل برنامه نمایش داده می‌شود.
-- **مدیریت یکپارچه ۱۶ خانواده پروتکل** (منوی همبرگری سمت چپ، دکمه `+` سمت راست، اولویت **Clipboard**، حالت ساده و پیشرفته `Advanced Mode`، **سقف مصرف مستقل `GB`/`GiB`** و تست پینگ گروهی + سلامت تونل).
-- **اتصال واقعی تمام پروتکل‌ها در دسکتاپ (`v1.0.4` Pre-release):** علاوه بر ۱۰ پروتکل **`sing-box 1.14.11`** (`VLESS`, `VMess`, `Trojan`, `Shadowsocks`, `Hysteria 2`, `TUIC`, `WireGuard`, `SSH`, `SOCKS5`, `HTTP Proxy`) و **`Xray-core v26.12.22`**، **موتور رسمی `OpenVPN 2.7.10`** (بسته‌بندی کامل آفلاین همراه درایورهای امضاشده مایکروسافت **`TAP-Windows6 9.27.0`** و **`ovpn-dco 2.8.15.0`** با نصب مستقیم `pnputil.exe` بدون خطای `msiexec 1603`، تشخیص دقیق معماری واقعی سیستم‌عامل با `${IsNativeARM64}`/`${IsNativeAMD64}` و اعتبارسنجی هدر PE در برنامه)، **اتصال بومی `L2TP/IPsec`، `SSTP`، `IKEv2` و `PPTP`** (روی ویندوز با RAS داخلی، روی لینوکس با `nmcli`، روی مک با `scutil` برای L2TP/IKEv2)، **`Cisco OpenConnect`** (ارسال رمز فقط از `stdin`) و بازشدن مستقیم **`MTProto`** در تلگرام ارائه می‌شوند. *(نکته صادقانه: `SSR` منسوخ از ۲۰۱۷ و `PPTP` حذف‌شده از مک `10.12+` به‌صورت شفاف گزارش می‌شوند.)*
-- **فرم کامل فیلدهای ضروری:** تمام ۱۹ پروتکل در حالت ساده **نام سرور، نام کاربری، رمز عبور (با نمایش/مخفی)، کلید PSK، UUID و کلیدها** را دریافت می‌کنند و تنظیمات پیش‌فرض (`Port`، `MTU`، `DNS`، `Transport`، `TLS`) در `Advanced Mode` قرار می‌گیرند. ایمپورت `.ovpn` دارای `auth-user-pass` و لینک‌های OS-VPN نیز فوراً اطلاعات ناقص را درخواست می‌کند.
-- **رابط واکنش‌گرا برای مانیتورهای عریض و تبلت:** دسکتاپ در صفحات عریض با **منوی کناری (Sidebar Rail)**، چیدمان دوستونه و شبکه ۲/۳ ستونه کل صفحه را پر می‌کند؛ اندروید نیز روی تبلت و حالت افقی دوستونه و شبکه‌ای می‌شود.
-- **تست سرعت مقاوم درون‌برنامه‌ای** (`M-Lab NDT7` با رضایت کاربر → `Cloudflare Edge HTTPS` → `CacheFly CDN` → `OVH Proof`) که حتی در قطعی VPN هم کار می‌کند.
-- **امنیت:** رمزنگاری `AES-256-GCM`، حذف رمز و کلید از لاگ‌ها، عدم ارسال تله‌متری و یادآوری شفاف محدودیت‌های حریم خصوصی (GPS، کوکی و اثر انگشت مرورگر).
+### علت باقی ماندن خطای `1603` در دفعات قبل و رفع ریشه‌ای در `v2.0.0`
+- دکمه‌های قبلی `README.md` به `releases/latest/download/IranVPN-Windows-Setup.exe` اشاره می‌کردند که همچنان فایل قدیمی **`v1.0.3`** (دارای خطای `IsWow64Process2` و `msiexec 1603`) را دانلود می‌کرد.
+- در **`v2.0.0`** اجرای `msiexec` **کاملاً حذف شد**، نصاب‌های ویندوز برای **`x64`، `ARM64` و `x86` کاملاً تفکیک و تک‌معماری** شدند، **`Wintun 0.14.1`** همراه نصاب قرار گرفت و **OpenVPN (TCP/UDP)، Cisco AnyConnect/OpenConnect و WireGuard** به‌طور پیش‌فرض از **endpointهای داخلی `sing-box 1.14.11`** استفاده می‌کنند (بدون نیاز به TAP/DCO یا نصب Homebrew!).
+- **`Xray-core v26.12.22`** روی ویندوز، لینوکس **و** مک بسته‌بندی شده و با ساختار جدید `settings` مسطح نسخه ۲۶ هماهنگ است.
+- رمزگذاری/خواندن واقعی QR در دسکتاپ با `ZXing.Net` + `SkiaSharp` اضافه شده است.
+- **نتیجه بررسی `App not installed` اندروید:** APK قبلی فقط امضای `v2` داشت و خروجی اولیه Gradle در `v2.0.0` فقط `v3` بود؛ هر دو APK نسخه `v2.0.0` اکنون با کلید دائمی پروژه (`ee9e2904a85f...`) و تمام طرح‌های **`v1 + v2 + v3`** امضا و تراز ۴ و ۱۶ کیلوبایتی شدند (`versionCode=3`). نکته مهم: به‌دلیل نیاز باینری `libhev-socks5-tunnel.so` به **API 29**، حداقل نسخه اندروید **اندروید ۱۰ (`minSdk = 29`)** است و روی اندروید ۷/۸/۹ نصب نمی‌شود.
+
+### امکانات کلیدی حفظ‌شده
+- تم تاریک **OLED `#000000` Liquid Glass مات**، زبان پیش‌فرض **انگلیسی** + **فارسی (RTL)**، صفحه ورود یادبود ۱۸ و ۱۹ دی (*به یاد جاویدنامان وطن*)
+- **مدیریت یکپارچه ۱۶ خانواده پروتکل** (منوی همبرگری، `+`، اولویت Clipboard، Simple/Advanced Mode، سقف مصرف مستقل `GB`/`GiB`، Ping All، سلامت تونل)
+- **تست سرعت مقاوم درون‌برنامه‌ای** حتی در قطعی VPN، رمزنگاری `AES-256-GCM` با بازیابی `.bak`، حذف رمز/کلید از لاگ و یادآوری شفاف محدودیت‌های حریم خصوصی (GPS، کوکی و اثر انگشت مرورگر).
 
 ---
 
 ## License
-Licensed under **GPL-3.0-or-later** (aligned with bundled `sing-box` binaries). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for all open-source component licenses. Anyone is free to view, fork, modify, rebuild, and share this project.
+Licensed under **GPL-3.0-or-later**. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [THIRD_PARTY_ENGINES.md](THIRD_PARTY_ENGINES.md). Anyone is free to view, fork, modify, rebuild, and share this project.

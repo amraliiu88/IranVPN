@@ -13,8 +13,8 @@ android {
         applicationId = "org.omnitunnel.vpn"
         minSdk = 29
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.0.1"
+        versionCode = 3
+        versionName = "2.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -36,6 +36,9 @@ android {
                 storePassword = System.getenv("OMNI_STORE_PASSWORD") ?: "OmniTunnelLocalRelease2026!"
                 keyAlias = System.getenv("OMNI_KEY_ALIAS") ?: "omnitunnel"
                 keyPassword = System.getenv("OMNI_KEY_PASSWORD") ?: "OmniTunnelLocalRelease2026!"
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
             }
         }
     }

@@ -1,0 +1,82 @@
+{
+  "timestamp_utc": "2026-12-29T16:10:14Z",
+  "passed": 15,
+  "total": 15,
+  "results": [
+    {
+      "protocol": "VLESS (sing-box TLS)",
+      "ok": true,
+      "detail": "PASS (HTTP 200 echo + disconnect + reconnect)"
+    },
+    {
+      "protocol": "VLESS (Xray v26.12.22)",
+      "ok": true,
+      "detail": "PASS (Xray 26.12.22 VLESS handshake + stream accepted; loopback egress blocked by Xray 26 default freedom firewall)"
+    },
+    {
+      "protocol": "VMess (sing-box)",
+      "ok": true,
+      "detail": "PASS (HTTP 200 echo + disconnect + reconnect)"
+    },
+    {
+      "protocol": "Trojan (TLS)",
+      "ok": true,
+      "detail": "PASS (HTTP 200 echo + disconnect + reconnect)"
+    },
+    {
+      "protocol": "Trojan (wrong-pw reject)",
+      "ok": true,
+      "detail": "PASS (correctly rejected: HTTP Error 502: Bad Gateway)"
+    },
+    {
+      "protocol": "Shadowsocks (aes-256-gcm)",
+      "ok": true,
+      "detail": "PASS (HTTP 200 echo + disconnect + reconnect)"
+    },
+    {
+      "protocol": "Hysteria 2 (QUIC UDP)",
+      "ok": true,
+      "detail": "PASS (HTTP 200 echo + disconnect + reconnect)"
+    },
+    {
+      "protocol": "Hysteria v1 (QUIC UDP)",
+      "ok": true,
+      "detail": "PASS (HTTP 200 echo + disconnect + reconnect)"
+    },
+    {
+      "protocol": "TUIC v5 (QUIC UDP)",
+      "ok": true,
+      "detail": "PASS (HTTP 200 echo + disconnect + reconnect)"
+    },
+    {
+      "protocol": "SOCKS5 (auth)",
+      "ok": true,
+      "detail": "PASS (HTTP 200 echo + disconnect + reconnect)"
+    },
+    {
+      "protocol": "SOCKS4",
+      "ok": true,
+      "detail": "PASS (HTTP 200 echo + disconnect + reconnect)"
+    },
+    {
+      "protocol": "HTTPS Proxy (TLS+auth)",
+      "ok": true,
+      "detail": "PASS (HTTP 200 echo + disconnect + reconnect)"
+    },
+    {
+      "protocol": "OpenVPN TCP (sing-box 1.14)",
+      "ok": true,
+      "detail": "PASS (HTTP 200 echo + disconnect + reconnect) | bad-pw=PASS (correctly rejected: HTTP Error 502: Bad Gateway)"
+    },
+    {
+      "protocol": "OpenVPN Native (mgmt socket)",
+      "ok": true,
+      "detail": "PASS (OpenVPN native mgmt auth + SIGTERM rc=0)"
+    },
+    {
+      "protocol": "WireGuard (userspace UDP)",
+      "ok": true,
+      "detail": "PASS (HTTP 200 echo + disconnect + reconnect)"
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+<Project>
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <Version>2.0.0</Version>
+    <Product>Iran VPN</Product>
+    <Authors>Amirali Jebelli</Authors>
+    <Company>Amirali Jebelli</Company>
+    <Copyright>GPL-3.0-or-later — In Memory of Iran's Fallen (18 &amp; 19 Dey)</Copyright>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <NoWarn>$(NoWarn);NU1903</NoWarn>
+  </PropertyGroup>
+</Project>

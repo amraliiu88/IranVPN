@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>IranVPN.Engines</RootNamespace>
+    <AssemblyName>IranVPN.Engines</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\IranVPN.Core\IranVPN.Core.csproj" />
+    <ProjectReference Include="..\IranVPN.Platform\IranVPN.Platform.csproj" />
+  </ItemGroup>
+</Project>

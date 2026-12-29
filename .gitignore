@@ -22,8 +22,13 @@ captures/
 desktop-avalonia/bin/
 desktop-avalonia/obj/
 desktop-avalonia/data/
+desktop-v2/**/bin/
+desktop-v2/**/obj/
+desktop-v2/**/data/
 .stage-native/
+.stage-v2/
 release-final/
+release-v2/
 
 # Cached / downloaded large third-party binaries
 .cache-engines/
