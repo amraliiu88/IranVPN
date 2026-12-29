@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr" data-theme="dark" data-accent="emerald">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Iran VPN — Web Console</title>
+  <meta name="description" content="PRISM-inspired Obsidian Glass web console for Iran VPN — manage, parse, edit, and organize multi-protocol VPN configurations with minimal UI and Advanced Mode." />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Memorial Splash (18 & 19 Dey — cold session launch, click to skip) -->
+  <div id="splash" class="splash" role="dialog" aria-label="In Memory of Iran's Fallen">
+    <div class="splash__logo"><img id="splashLogo" src="assets/iran_vpn_square.png" alt="Iran VPN Logo" /></div>
+    <div class="splash__fa">به یاد جاویدنامان وطن</div>
+    <div class="splash__fa-sub">۱۸ و ۱۹ دی — به یاد کسانی که در ایران کشته شدند</div>
+    <div class="splash__sep"></div>
+    <div class="splash__en">In Memory of Iran's Fallen</div>
+    <div class="splash__en-sub">18 &amp; 19 Dey — Remembering those killed in Iran</div>
+    <div class="splash__credit">Created by Amirali Jebelli</div>
+  </div>
+
+  <div class="app-shell">
+    <!-- Floating Glass Sidebar (PRISM signature) -->
+    <aside class="sidebar glass" aria-label="Primary navigation">
+      <div class="brand">
+        <div class="brand__logo"><img id="brandLogo" src="assets/iran_vpn_square.png" alt="Iran VPN" /></div>
+        <div class="truncate">
+          <div class="brand__name" data-i18n="appName">Iran VPN</div>
+          <a class="brand__credit" href="https://github.com/amraliiu88" target="_blank" rel="noopener noreferrer">Created by Amirali Jebelli</a>
+        </div>
+      </div>
+
+      <nav class="side-nav" id="sideNav"></nav>
+      <div class="side-spacer"></div>
+
+      <!-- PRISM-inspired live throughput mini card -->
+      <div class="speed-mini">
+        <div class="speed-mini__head">
+          <span class="speed-mini__cap" data-i18n="liveProbe">BROWSER PROBE</span>
+          <span class="speed-mini__pill" id="miniPill">Idle</span>
+        </div>
+        <div class="speed-mini__val tnum" id="miniRate">0.0 Mbps</div>
+        <svg id="miniSpark" viewBox="0 0 200 40" preserveAspectRatio="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="sparkFill" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="var(--accent)" stop-opacity="0.34" />
+              <stop offset="100%" stop-color="var(--accent)" stop-opacity="0.02" />
+            </linearGradient>
+          </defs>
+          <path id="sparkArea" fill="url(#sparkFill)" d="M0,38 L200,38 L200,40 L0,40 Z" />
+          <path id="sparkLine" fill="none" stroke="var(--accent)" stroke-width="1.8" stroke-linecap="round" d="M0,38 L200,38" />
+        </svg>
+        <div class="speed-mini__sub tnum" id="miniSub">Web Console · Local only</div>
+      </div>
+
+      <div class="side-footer">
+        <div class="side-status">
+          <span class="dot" id="sideDot"></span>
+          <span class="truncate" id="sideStatusText">Web Console</span>
+        </div>
+        <button class="icon-btn" id="btnThemeQuick" title="Toggle Theme (Ctrl+L)" aria-label="Toggle Theme"></button>
+        <button class="icon-btn" id="btnAdvQuick" title="Toggle Advanced Mode" aria-label="Toggle Advanced Mode"></button>
+      </div>
+    </aside>
+
+    <!-- Main Right Column -->
+    <div class="main-area">
+      <header class="toolbar">
+        <div class="brand toolbar__brand-mobile" style="padding:0">
+          <div class="brand__logo" style="width:30px;height:30px"><img id="brandLogoMobile" src="assets/iran_vpn_square.png" alt="Iran VPN" /></div>
+          <span class="brand__name" style="font-size:14px" data-i18n="appName">Iran VPN</span>
+        </div>
+        <button class="btn btn--primary" id="btnAddTop"></button>
+        <div class="toolbar__spacer"></div>
+        <label class="search-box" aria-label="Search configs">
+          <span id="searchIconHost"></span>
+          <input id="globalSearch" type="search" placeholder="Search configs..." autocomplete="off" />
+          <span class="kbd">Ctrl K</span>
+        </label>
+        <button class="btn btn--sm btn--pill-adv" id="btnAdvTop"></button>
+      </header>
+
+      <main class="sheet">
+        <section id="viewHome" class="view view--home"></section>
+        <section id="viewConfigs" class="view hidden"></section>
+        <section id="viewSpeed" class="view hidden"></section>
+        <section id="viewSettings" class="view hidden"></section>
+      </main>
+
+      <footer class="statusbar glass">
+        <div class="statusbar__left">
+          <span class="dot" id="barDot"></span>
+          <span class="mono truncate" id="barLeft">Web Console · 0 configs · Honest browser mode</span>
+        </div>
+        <span class="mono" id="barRight">Iran VPN v2.0.0 Web</span>
+      </footer>
+    </div>
+
+    <nav class="bottom-nav glass glass-strong" id="bottomNav" aria-label="Mobile navigation"></nav>
+  </div>
+
+  <!-- Modal Host -->
+  <div id="modalScrim" class="scrim hidden" role="dialog" aria-modal="true">
+    <div class="modal glass glass-strong">
+      <div class="modal__head">
+        <h2 class="modal__title" id="modalTitle">Modal</h2>
+        <button class="icon-btn" id="modalClose" aria-label="Close"></button>
+      </div>
+      <div class="modal__body" id="modalBody"></div>
+      <div class="modal__foot hidden" id="modalFoot"></div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="toast glass glass-strong hidden" role="status" aria-live="polite"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

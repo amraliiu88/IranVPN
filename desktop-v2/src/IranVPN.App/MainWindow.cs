@@ -9,6 +9,7 @@ using Avalonia.Platform;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using IranVPN.App.Controls;
+using IranVPN.App.Theme;
 using IranVPN.Core.Domain;
 using IranVPN.Core.Localization;
 using IranVPN.Core.Parsing;
@@ -26,37 +27,39 @@ public sealed class MainWindow : Window
     private readonly ConnectionSupervisor _supervisor;
     private readonly PingService _ping = new();
     private readonly SpeedTestService _speed = new();
+    private readonly PrismUiPrefs _ui;
 
     private AppStrings S => StringsCatalog.Get(_vault.Data.Preferences.Language);
     private bool IsDark => _vault.Data.Preferences.ThemeMode != "light";
     private bool IsMatte => _vault.Data.Preferences.MatteLowPowerMode;
+    private bool IsCompact => _ui.Density == "compact";
+    private bool IsAdv => _ui.AdvancedUiMode;
 
-    // Theme brushes (opaque-backed frosted matte so text never collides!)
-    private IBrush BgBrush => BrushOf(IsDark ? "#000000" : "#F1F5F9");
-    private IBrush SurfaceBrush => BrushOf(IsDark ? (IsMatte ? "#111318" : "#12151C") : "#FFFFFF");
-    private IBrush SurfaceAltBrush => BrushOf(IsDark ? "#191E28" : "#E2E8F0");
-    private IBrush ModalBgBrush => BrushOf(IsDark ? "#0D1016" : "#FFFFFF");
-    private IBrush BorderGlassBrush => BrushOf(IsDark ? "#2A3242" : "#CBD5E1");
-    private IBrush FgBrush => BrushOf(IsDark ? "#F8FAFC" : "#0F172A");
-    private IBrush MutedBrush => BrushOf(IsDark ? "#94A3B8" : "#475569");
-    private IBrush AccentBrush => BrushOf("#3B82F6");
-    private IBrush GreenBrush => BrushOf("#22C55E");
-    private IBrush AmberBrush => BrushOf("#F59E0B");
-    private IBrush RedBrush => BrushOf("#EF4444");
+    private PrismPalette P = new(true, false, "emerald", false);
 
     // Layout state
     private Grid _rootGrid = null!;
+    private AmbientCanvasControl _ambientBg = null!;
     private Grid _shellGrid = null!;
-    private Border _navContainer = null!;
+    private Border _sidebarBorder = null!;
+    private Grid _mainAreaGrid = null!;
+    private Border _toolbarBorder = null!;
+    private Border _sheetBorder = null!;
+    private Border _statusBarBorder = null!;
     private ContentControl _bodyHost = null!;
+    private Border _bottomNavBorder = null!;
+
     private Border _modalOverlay = null!;
+    private Border _modalCard = null!;
     private TextBlock _modalTitle = null!;
     private ContentControl _modalBody = null!;
     private Border _toastBanner = null!;
     private TextBlock _toastText = null!;
+    private Control? _toastIconHost;
     private Border _splashOverlay = null!;
     private DispatcherTimer _uiTimer = null!;
     private DispatcherTimer? _toastTimer;
+    private double _spinAngle;
 
     private string _activeTab = "home";
     private string _searchQuery = "";
@@ -67,28 +70,44 @@ public sealed class MainWindow : Window
     private CancellationTokenSource? _pingAllCts;
     private string _pingAllStatus = "";
     private string _selectedSpeedServer = "auto";
+    private bool _lastWide = true;
 
-    // Live Home controls
-    private Button? _connectBtn;
-    private TextBlock? _connectIconText;
+    // Live Home & chrome controls
+    private ConnectOrbControl? _connectOrb;
     private TextBlock? _homeStatusText;
-    private TextBlock? _homeServerText;
-    private TextBlock? _homeProtoText;
+    private TextBlock? _homeRouteText;
+    private TextBlock? _homeServerNameText;
+    private TextBlock? _homeServerMetaText;
     private TextBlock? _homePingText;
     private TextBlock? _homeExitIpText;
-    private TextBlock? _homeDownText;
-    private TextBlock? _homeUpText;
     private TextBlock? _homeUsedText;
     private TextBlock? _homeDurationText;
-    private TextBlock? _homeRouteText;
-    private SparklineControl? _homeSparkline;
+    private TextBlock? _homeEngineAdvText;
+    private TextBlock? _homeRxTxAdvText;
+    private SparklineControl? _sideSparkline;
+    private TextBlock? _sideSpeedValText;
+    private TextBlock? _sideSpeedPeakText;
+    private TextBlock? _sideActiveBadgeText;
+    private Border? _sideStatusDot;
+    private TextBlock? _sideStatusText;
+    private TextBlock? _statusLeftText;
+    private TextBlock? _statusRightText;
+    private Border? _statusDot;
+
+    // Live Configs controls
     private StackPanel? _configsListHost;
-    private TextBlock? _configsCountBadge;
+    private TextBlock? _configsSubtitle;
     private TextBlock? _pingProgressText;
+    private TextBox? _globalSearchBox;
+
+    // Live Speed Test controls
     private SpeedGaugeControl? _speedGauge;
     private TextBlock? _speedStageText;
-    private TextBlock? _speedMetricsText;
     private TextBlock? _speedRouteText;
+    private TextBlock? _speedDlVal;
+    private TextBlock? _speedUlVal;
+    private TextBlock? _speedPingVal;
+    private TextBlock? _speedJitterVal;
     private Button? _speedStartBtn;
 
     private readonly Bitmap? _logoBitmap;
@@ -98,13 +117,14 @@ public sealed class MainWindow : Window
         _vault = new VaultStore();
         _quota = new QuotaTracker(_vault);
         _supervisor = new ConnectionSupervisor(_vault, _quota);
+        _ui = PrismUiPrefs.Load();
 
         Title = $"{AppMeta.Name} v{AppMeta.Version}";
-        Width = 980;
-        Height = 680;
-        MinWidth = 420;
-        MinHeight = 560;
-        Background = Brushes.Black;
+        Width = 1080;
+        Height = 720;
+        MinWidth = 430;
+        MinHeight = 580;
+        Background = PrismPalette.Solid("#07080B");
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
 
         try
@@ -120,10 +140,21 @@ public sealed class MainWindow : Window
         _supervisor.ToastRequested += (msg, err) => Dispatcher.UIThread.Post(() => ShowToast(msg, err));
         _speed.Progress += prog => Dispatcher.UIThread.Post(() => UpdateSpeedUi(prog));
 
-        BuildRootLayers();
-        BuildShell();
+        KeyDown += OnWindowKeyDown;
+        SizeChanged += (_, _) =>
+        {
+            var wideNow = (Bounds.Width > 0 ? Bounds.Width : Width) >= 820;
+            if (wideNow != _lastWide)
+            {
+                _lastWide = wideNow;
+                BuildShell();
+            }
+            else if (_activeTab == "configs")
+            {
+                PopulateConfigsList();
+            }
+        };
 
-        SizeChanged += (_, _) => ApplyResponsiveLayout();
         Closing += async (_, _) =>
         {
             _uiTimer.Stop();
@@ -132,12 +163,28 @@ public sealed class MainWindow : Window
             await _supervisor.DisposeAsync();
         };
 
-        _uiTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+        RefreshPalette();
+        BuildRootLayers();
+        BuildShell();
+
+        _uiTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(90) };
+        var tickCount = 0;
         _uiTimer.Tick += (_, _) =>
         {
             var snap = _supervisor.Snapshot;
-            if (_homeDurationText != null)
-                _homeDurationText.Text = snap.StartedAtMs > 0 ? Formatters.Duration(snap.StartedAtMs) : "00:00";
+            if (_connectOrb != null && !_ui.ReduceMotion && !IsMatte &&
+                snap.Phase is ConnectionPhase.Preparing or ConnectionPhase.Connecting or ConnectionPhase.VerifyingTunnel or ConnectionPhase.Reconnecting)
+            {
+                _spinAngle = (_spinAngle + 14) % 360;
+                _connectOrb.SpinnerAngle = _spinAngle;
+                _connectOrb.InvalidateVisual();
+            }
+            if (++tickCount % 6 == 0)
+            {
+                var dur = snap.StartedAtMs > 0 ? Formatters.Duration(snap.StartedAtMs) : "00:00";
+                if (_homeDurationText != null) _homeDurationText.Text = dur;
+                UpdateStatusBar(snap, dur);
+            }
         };
         _uiTimer.Start();
 
@@ -163,73 +210,130 @@ public sealed class MainWindow : Window
         }
     }
 
+    private void OnWindowKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape && _modalOverlay.IsVisible)
+        {
+            CloseModal();
+            e.Handled = true;
+            return;
+        }
+        var ctrl = e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Meta);
+        if (!ctrl) return;
+
+        if (e.Key == Key.K)
+        {
+            if (_activeTab != "configs") { _activeTab = "configs"; BuildShell(); }
+            _globalSearchBox?.Focus();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.N)
+        {
+            OpenFamilyPickerModal();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.L)
+        {
+            _vault.Update(v => v.Preferences.ThemeMode = IsDark ? "light" : "dark");
+            BuildShell();
+            e.Handled = true;
+        }
+    }
+
+    private void RefreshPalette()
+    {
+        P = new PrismPalette(IsDark, IsMatte, _ui.Accent, S.IsRtl);
+        FontFamily = P.FontUi;
+        Background = P.Canvas;
+        (Application.Current as App)?.ApplyThemeVariant(IsDark);
+    }
+
     private void BuildRootLayers()
     {
-        _rootGrid = new Grid { Background = BgBrush };
+        _rootGrid = new Grid();
+        _ambientBg = new AmbientCanvasControl { Palette = P, IsHitTestVisible = false };
         _shellGrid = new Grid();
-        _navContainer = new Border { ZIndex = 2 };
+
+        _sidebarBorder = new Border();
+        _mainAreaGrid = new Grid();
+        _toolbarBorder = new Border();
+        _sheetBorder = new Border();
+        _statusBarBorder = new Border();
+        _bottomNavBorder = new Border();
         _bodyHost = new ContentControl();
 
-        // Modal overlay (opaque-backed frosted surface so text NEVER overlaps!)
-        _modalTitle = new TextBlock { FontSize = 16, FontWeight = FontWeight.Bold, Foreground = FgBrush, VerticalAlignment = VerticalAlignment.Center };
+        // Modal dialog (PRISM .glass-strong, rounded 16, clean header/divider)
+        _modalTitle = new TextBlock { FontSize = 16, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
         _modalBody = new ContentControl();
-        var closeBtn = new Button
+        var closeBtn = MakeIconButton("x", 16, CloseModal, size: 30, radius: 8);
+
+        var modalHeader = new Grid
         {
-            Content = "✕", Width = 32, Height = 32, CornerRadius = new CornerRadius(16),
-            Background = SurfaceAltBrush, Foreground = FgBrush,
-            HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center
+            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+            Margin = new Thickness(18, 14, 14, 12)
         };
-        closeBtn.Click += (_, _) => CloseModal();
-        var modalHeader = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = new Thickness(0, 0, 0, 12) };
         modalHeader.Children.Add(_modalTitle);
         Grid.SetColumn(closeBtn, 1);
         modalHeader.Children.Add(closeBtn);
 
-        var modalCard = new Border
+        var modalDivider = new Border { Height = 1, Background = P.Divider };
+        _modalCard = new Border
         {
-            MaxWidth = 540, MaxHeight = 580, Margin = new Thickness(20), Padding = new Thickness(18),
-            CornerRadius = new CornerRadius(22),
-            Background = ModalBgBrush,
-            BorderBrush = BorderGlassBrush,
+            MaxWidth = 560, MaxHeight = 620, Margin = new Thickness(22),
+            CornerRadius = new CornerRadius(16),
             BorderThickness = new Thickness(1),
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
+            BoxShadow = new BoxShadows(new BoxShadow { Blur = 48, Spread = -8, OffsetY = 20, Color = Color.FromArgb(140, 0, 0, 0) }),
             Child = new DockPanel
             {
                 Children =
                 {
                     SetDock(modalHeader, Dock.Top),
-                    new ScrollViewer { Content = _modalBody, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }
+                    SetDock(modalDivider, Dock.Top),
+                    new ScrollViewer
+                    {
+                        VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                        Padding = new Thickness(18, 14, 18, 18),
+                        Content = _modalBody
+                    }
                 }
             }
         };
         _modalOverlay = new Border
         {
-            IsVisible = false, ZIndex = 20,
-            Background = new SolidColorBrush(Color.FromArgb(205, 0, 0, 0)),
-            Child = modalCard
+            IsVisible = false, ZIndex = 40,
+            Background = P.Scrim,
+            Child = _modalCard
+        };
+        _modalOverlay.PointerPressed += (_, e) =>
+        {
+            if (e.Source == _modalOverlay) CloseModal();
         };
 
-        // Toast notification
-        _toastText = new TextBlock { FontSize = 12.5, Foreground = Brushes.White, TextWrapping = TextWrapping.Wrap };
+        // Toast notification (PRISM floating pill)
+        _toastText = new TextBlock { FontSize = 12.5, FontWeight = FontWeight.Medium, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
+        var toastInner = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
+        _toastIconHost = PrismIcons.Make("info", 16, P.Accent);
+        toastInner.Children.Add(_toastIconHost);
+        toastInner.Children.Add(_toastText);
         _toastBanner = new Border
         {
-            IsVisible = false, ZIndex = 30,
-            Margin = new Thickness(20, 0, 20, 78),
+            IsVisible = false, ZIndex = 60,
+            Margin = new Thickness(20, 0, 20, 44),
             Padding = new Thickness(14, 10),
-            CornerRadius = new CornerRadius(14),
-            Background = BrushOf("#1E293B"),
-            BorderBrush = AccentBrush,
+            CornerRadius = new CornerRadius(12),
             BorderThickness = new Thickness(1),
-            HorizontalAlignment = HorizontalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Right,
             VerticalAlignment = VerticalAlignment.Bottom,
-            MaxWidth = 540,
-            Child = _toastText
+            MaxWidth = 440,
+            BoxShadow = new BoxShadows(new BoxShadow { Blur = 28, OffsetY = 10, Color = Color.FromArgb(110, 0, 0, 0) }),
+            Child = toastInner
         };
 
-        // Memorial splash overlay (18 & 19 Dey) — shown once per process
         _splashOverlay = BuildSplashOverlay();
 
+        _rootGrid.Children.Add(_ambientBg);
         _rootGrid.Children.Add(_shellGrid);
         _rootGrid.Children.Add(_modalOverlay);
         _rootGrid.Children.Add(_toastBanner);
@@ -239,44 +343,54 @@ public sealed class MainWindow : Window
 
     private Border BuildSplashOverlay()
     {
-        var logo = _logoBitmap != null
-            ? (Control)new Image { Source = _logoBitmap, Width = 126, Height = 126, HorizontalAlignment = HorizontalAlignment.Center }
-            : new Border { Width = 96, Height = 96, CornerRadius = new CornerRadius(24), Background = AccentBrush };
+        var logoRing = new Border
+        {
+            Width = 136, Height = 136, CornerRadius = new CornerRadius(34),
+            Background = PrismPalette.Alpha("#14151C", 220),
+            BorderBrush = P.GlassRim, BorderThickness = new Thickness(1),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Child = _logoBitmap != null
+                ? (Control)new Image { Source = _logoBitmap, Width = 108, Height = 108, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }
+                : PrismIcons.Make("shield-check", 54, P.Accent)
+        };
+
+        var faFont = new FontFamily("avares://IranVPN/Assets/Fonts#Vazirmatn");
+        var enFont = new FontFamily("avares://IranVPN/Assets/Fonts#Inter");
 
         var sp = new StackPanel
         {
-            Spacing = 10, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            Spacing = 12, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(24),
             Children =
             {
-                logo,
-                new TextBlock { Text = S.SplashTitleFa, FontSize = 22, FontWeight = FontWeight.Bold, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center },
-                new TextBlock { Text = S.SplashSubFa, FontSize = 13.5, Foreground = BrushOf("#CBD5E1"), HorizontalAlignment = HorizontalAlignment.Center, TextWrapping = TextWrapping.Wrap },
-                new Border { Height = 1, Width = 120, Background = BrushOf("#334155"), Margin = new Thickness(0, 6) },
-                new TextBlock { Text = S.SplashTitleEn, FontSize = 18, FontWeight = FontWeight.SemiBold, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center },
-                new TextBlock { Text = S.SplashSubEn, FontSize = 12.5, Foreground = BrushOf("#94A3B8"), HorizontalAlignment = HorizontalAlignment.Center, TextWrapping = TextWrapping.Wrap }
+                logoRing,
+                new Border { Height = 6 },
+                new TextBlock { Text = S.SplashTitleFa, FontFamily = faFont, FontSize = 23, FontWeight = FontWeight.Bold, Foreground = PrismPalette.Solid("#ECEEF4"), HorizontalAlignment = HorizontalAlignment.Center },
+                new TextBlock { Text = S.SplashSubFa, FontFamily = faFont, FontSize = 13.5, Foreground = PrismPalette.Solid("#A3A7B5"), HorizontalAlignment = HorizontalAlignment.Center, TextWrapping = TextWrapping.Wrap },
+                new Border { Height = 1, Width = 100, Background = PrismPalette.Alpha("#FFFFFF", 28), Margin = new Thickness(0, 6) },
+                new TextBlock { Text = S.SplashTitleEn, FontFamily = enFont, FontSize = 17, FontWeight = FontWeight.SemiBold, Foreground = PrismPalette.Solid("#ECEEF4"), HorizontalAlignment = HorizontalAlignment.Center },
+                new TextBlock { Text = S.SplashSubEn, FontFamily = enFont, FontSize = 12.5, Foreground = PrismPalette.Solid("#888DA1"), HorizontalAlignment = HorizontalAlignment.Center, TextWrapping = TextWrapping.Wrap }
             }
         };
 
         var bottomCredit = new TextBlock
         {
-            Text = AppMeta.AuthorCredit, FontSize = 12, Foreground = BrushOf("#94A3B8"),
+            Text = AppMeta.AuthorCredit, FontFamily = enFont, FontSize = 12, Foreground = PrismPalette.Solid("#888DA1"),
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom,
             Margin = new Thickness(0, 0, 0, 28)
         };
 
         return new Border
         {
-            ZIndex = 50,
-            Background = Brushes.Black,
-            Child = new Grid { Children = { sp, bottomCredit } }
+            ZIndex = 80,
+            Child = new Grid { Children = { new AmbientCanvasControl { Palette = new PrismPalette(true, false, _ui.Accent, false) }, sp, bottomCredit } }
         };
     }
 
     private void ShowSplashOnce()
     {
         _splashOverlay.IsVisible = true;
-        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(2200) };
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(2100) };
         timer.Tick += (_, _) =>
         {
             timer.Stop();
@@ -287,146 +401,313 @@ public sealed class MainWindow : Window
 
     private void BuildShell()
     {
+        RefreshPalette();
         FlowDirection = S.IsRtl ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
-        _rootGrid.Background = BgBrush;
-        ApplyResponsiveLayout();
-        RenderActiveTab();
-        UpdateHomeLive(_supervisor.Snapshot);
-    }
+        _ambientBg.Palette = P;
+        _ambientBg.InvalidateVisual();
 
-    private void ApplyResponsiveLayout()
-    {
-        var wide = Bounds.Width >= 760 || Width >= 760;
+        _modalOverlay.Background = P.Scrim;
+        _modalCard.Background = P.GlassTintStrong;
+        _modalCard.BorderBrush = P.GlassRim;
+        _modalTitle.Foreground = P.TextPrimary;
+        _modalTitle.FontFamily = P.FontUi;
+
+        var wide = (Bounds.Width > 0 ? Bounds.Width : Width) >= 820;
+        _lastWide = wide;
+
         _shellGrid.Children.Clear();
         _shellGrid.RowDefinitions.Clear();
         _shellGrid.ColumnDefinitions.Clear();
 
+        // Build main right-side column: [Toolbar 52px] + [Inset solid sheet *] + [Status bar 30px]
+        _mainAreaGrid.Children.Clear();
+        _mainAreaGrid.RowDefinitions.Clear();
+        _mainAreaGrid.RowDefinitions.Add(new RowDefinition(52, GridUnitType.Pixel));
+        _mainAreaGrid.RowDefinitions.Add(new RowDefinition(1, GridUnitType.Star));
+        _mainAreaGrid.RowDefinitions.Add(new RowDefinition(wide ? 30 : 0, GridUnitType.Pixel));
+
+        _toolbarBorder = new Border
+        {
+            Background = Brushes.Transparent,
+            Padding = new Thickness(wide ? 4 : 12, 0, wide ? 12 : 12, 0),
+            Child = BuildTopToolbar(wide)
+        };
+        Grid.SetRow(_toolbarBorder, 0);
+
+        _sheetBorder = new Border
+        {
+            Background = P.SurfaceBase,
+            BorderBrush = P.BorderSubtle,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(12),
+            Margin = new Thickness(wide ? 0 : 10, 0, wide ? 10 : 10, wide ? 6 : 8),
+            ClipToBounds = true,
+            BoxShadow = P.IsMatte ? default : new BoxShadows(new BoxShadow { Blur = 26, OffsetY = 8, Color = Color.FromArgb(P.IsDark ? (byte)95 : (byte)28, 0, 0, 0) }),
+            Child = _bodyHost
+        };
+        Grid.SetRow(_sheetBorder, 1);
+
+        _statusBarBorder = new Border
+        {
+            IsVisible = wide,
+            Background = P.GlassTint,
+            BorderBrush = P.BorderSubtle,
+            BorderThickness = new Thickness(1, 1, 1, 0),
+            CornerRadius = new CornerRadius(10, 10, 0, 0),
+            Margin = new Thickness(0, 0, 10, 0),
+            Padding = new Thickness(14, 0),
+            Child = BuildStatusBar()
+        };
+        Grid.SetRow(_statusBarBorder, 2);
+
+        _mainAreaGrid.Children.Add(_toolbarBorder);
+        _mainAreaGrid.Children.Add(_sheetBorder);
+        _mainAreaGrid.Children.Add(_statusBarBorder);
+
         if (wide)
         {
-            _shellGrid.ColumnDefinitions.Add(new ColumnDefinition(206, GridUnitType.Pixel));
+            // PRISM signature: floating glass sidebar (inset 8px, r=14, specular rim) + 8px gutter + solid sheet
+            _shellGrid.ColumnDefinitions.Add(new ColumnDefinition(244, GridUnitType.Pixel));
             _shellGrid.ColumnDefinitions.Add(new ColumnDefinition(1, GridUnitType.Star));
             _shellGrid.RowDefinitions.Add(new RowDefinition(1, GridUnitType.Star));
 
-            _navContainer.Child = BuildSidebarNav();
-            _navContainer.Background = SurfaceBrush;
-            _navContainer.BorderBrush = BorderGlassBrush;
-            _navContainer.BorderThickness = new Thickness(0, 0, 1, 0);
-            _navContainer.Margin = new Thickness(0);
-            _navContainer.CornerRadius = new CornerRadius(0);
-            Grid.SetColumn(_navContainer, 0);
-            Grid.SetRow(_navContainer, 0);
-
-            Grid.SetColumn(_bodyHost, 1);
-            Grid.SetRow(_bodyHost, 0);
-            _shellGrid.Children.Add(_navContainer);
-            _shellGrid.Children.Add(_bodyHost);
+            _sidebarBorder = new Border
+            {
+                Margin = new Thickness(10, 10, 10, 10),
+                CornerRadius = new CornerRadius(14),
+                Background = P.GlassTint,
+                BorderBrush = P.GlassRim,
+                BorderThickness = new Thickness(1),
+                BoxShadow = P.IsMatte ? default : new BoxShadows(new BoxShadow { Blur = 32, OffsetY = 10, Color = Color.FromArgb(P.IsDark ? (byte)110 : (byte)32, 0, 0, 0) }),
+                Child = BuildSidebar()
+            };
+            Grid.SetColumn(_sidebarBorder, 0);
+            Grid.SetColumn(_mainAreaGrid, 1);
+            _shellGrid.Children.Add(_sidebarBorder);
+            _shellGrid.Children.Add(_mainAreaGrid);
         }
         else
         {
             _shellGrid.RowDefinitions.Add(new RowDefinition(1, GridUnitType.Star));
             _shellGrid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
 
-            _navContainer.Child = BuildBottomNav();
-            _navContainer.Background = SurfaceBrush;
-            _navContainer.BorderBrush = BorderGlassBrush;
-            _navContainer.BorderThickness = new Thickness(1);
-            _navContainer.Margin = new Thickness(14, 0, 14, 12);
-            _navContainer.CornerRadius = new CornerRadius(24);
-            Grid.SetRow(_navContainer, 1);
-            Grid.SetRow(_bodyHost, 0);
-            _shellGrid.Children.Add(_bodyHost);
-            _shellGrid.Children.Add(_navContainer);
+            _bottomNavBorder = new Border
+            {
+                Margin = new Thickness(10, 0, 10, 10),
+                Padding = new Thickness(6),
+                CornerRadius = new CornerRadius(16),
+                Background = P.GlassTintStrong,
+                BorderBrush = P.GlassRim,
+                BorderThickness = new Thickness(1),
+                Child = BuildBottomNav()
+            };
+            Grid.SetRow(_mainAreaGrid, 0);
+            Grid.SetRow(_bottomNavBorder, 1);
+            _shellGrid.Children.Add(_mainAreaGrid);
+            _shellGrid.Children.Add(_bottomNavBorder);
         }
+
+        RenderActiveTab();
+        UpdateHomeLive(_supervisor.Snapshot);
     }
 
-    private Control BuildSidebarNav()
+    // ------------------------------------------------------------------
+    // FLOATING GLASS SIDEBAR (PRISM signature)
+    // ------------------------------------------------------------------
+    private Control BuildSidebar()
     {
-        var sp = new StackPanel { Spacing = 8, Margin = new Thickness(14, 20) };
-        sp.Children.Add(BuildBrandHeader(compact: true));
-        sp.Children.Add(new Border { Height = 1, Background = BorderGlassBrush, Margin = new Thickness(0, 8) });
-        foreach (var (id, icon, label) in NavItems())
-            sp.Children.Add(MakeNavButton(id, icon, label, vertical: true));
-        sp.Children.Add(new Border { Height = 1, Background = BorderGlassBrush, Margin = new Thickness(0, 10) });
-        sp.Children.Add(new TextBlock
+        var dp = new DockPanel { Margin = new Thickness(10, 12, 10, 10) };
+
+        // Top: Brand header
+        var brand = BuildBrandHeader(compact: false);
+        brand.Margin = new Thickness(4, 2, 4, 14);
+        dp.Children.Add(SetDock(brand, Dock.Top));
+
+        // Bottom: Utility row (Status dot + Theme toggle + Settings shortcut)
+        var footRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), Margin = new Thickness(4, 8, 2, 2) };
+        _sideStatusDot = new Border { Width = 7, Height = 7, CornerRadius = new CornerRadius(4), Background = P.Neutral, VerticalAlignment = VerticalAlignment.Center };
+        _sideStatusText = new TextBlock { Text = S.Disconnected, FontSize = 11.5, FontWeight = FontWeight.Medium, Foreground = P.TextSecondary, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+        var stStack = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7, VerticalAlignment = VerticalAlignment.Center, Children = { _sideStatusDot, _sideStatusText } };
+        var themeBtn = MakeIconButton(IsDark ? "sun" : "moon", 15, () =>
         {
-            Text = S.PreReleaseBanner, FontSize = 10, Foreground = AmberBrush,
-            TextWrapping = TextWrapping.Wrap, Margin = new Thickness(4, 0)
+            _vault.Update(v => v.Preferences.ThemeMode = IsDark ? "light" : "dark");
+            BuildShell();
+        }, size: 28, radius: 7, tooltip: IsDark ? S.LightMode : S.DarkOled);
+        var advBtn = MakeIconButton("sliders", 15, () =>
+        {
+            _ui.AdvancedUiMode = !_ui.AdvancedUiMode;
+            _ui.Save();
+            ShowToast(_ui.AdvancedUiMode
+                ? (S.IsRtl ? "حالت پیشرفته فعال شد" : "Advanced Mode enabled")
+                : (S.IsRtl ? "حالت ساده و مینیمال فعال شد" : "Simple minimal mode enabled"));
+            BuildShell();
+        }, size: 28, radius: 7, active: IsAdv, tooltip: S.AdvancedMode);
+        footRow.Children.Add(stStack);
+        SetCol(themeBtn, 1); footRow.Children.Add(themeBtn);
+        SetCol(advBtn, 2); footRow.Children.Add(advBtn);
+        dp.Children.Add(SetDock(footRow, Dock.Bottom));
+
+        // Bottom speed mini-card (direct PRISM inspiration!)
+        _sideSpeedValText = new TextBlock { Text = "0 B/s", FontSize = 19, FontWeight = FontWeight.SemiBold, Foreground = P.TextPrimary };
+        _sideActiveBadgeText = new TextBlock { Text = S.IsRtl ? "آماده" : "Idle", FontSize = 10, FontWeight = FontWeight.SemiBold, Foreground = P.TextTertiary };
+        var activePill = new Border
+        {
+            Padding = new Thickness(7, 2), CornerRadius = new CornerRadius(6),
+            Background = P.ControlBg, BorderBrush = P.BorderSubtle, BorderThickness = new Thickness(1),
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = _sideActiveBadgeText
+        };
+        var speedHead = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        speedHead.Children.Add(new TextBlock { Text = S.IsRtl ? "سرعت لحظه‌ای" : "LIVE SPEED", FontSize = 10, FontWeight = FontWeight.SemiBold, LetterSpacing = 0.7, Foreground = P.TextTertiary, VerticalAlignment = VerticalAlignment.Center });
+        SetCol(activePill, 1); speedHead.Children.Add(activePill);
+
+        _sideSparkline = new SparklineControl { Height = 44, Compact = true, IsDark = IsDark, PrimaryColor = P.AccentColor, SecondaryColor = P.InfoColor, Margin = new Thickness(0, 6, 0, 4) };
+        _sideSpeedPeakText = new TextBlock { Text = S.IsRtl ? "آپلود: 0 B/s" : "Up: 0 B/s", FontSize = 10.5, Foreground = P.TextTertiary };
+
+        var speedCard = new Border
+        {
+            Padding = new Thickness(12, 10),
+            CornerRadius = new CornerRadius(11),
+            Background = P.IsDark ? PrismPalette.Alpha("#090A0E", 160) : PrismPalette.Alpha("#FFFFFF", 180),
+            BorderBrush = P.BorderSubtle,
+            BorderThickness = new Thickness(1),
+            Margin = new Thickness(0, 8, 0, 0),
+            Child = new StackPanel
+            {
+                Spacing = 2,
+                Children = { speedHead, _sideSpeedValText, _sideSparkline, _sideSpeedPeakText }
+            }
+        };
+        dp.Children.Add(SetDock(speedCard, Dock.Bottom));
+
+        // Nav stack
+        var nav = new StackPanel { Spacing = 2 };
+        nav.Children.Add(MakeSideNavItem("home", "home", S.TabHome));
+        nav.Children.Add(MakeSideNavItem("configs", "servers", S.TabConfigs, count: _vault.Data.Profiles.Count));
+        nav.Children.Add(MakeSideNavItem("speed", "speed", S.TabSpeed));
+
+        nav.Children.Add(new Border { Height = 1, Background = P.Divider, Margin = new Thickness(6, 12, 6, 10) });
+        nav.Children.Add(new TextBlock
+        {
+            Text = S.IsRtl ? "پیکربندی" : "WORKSPACE",
+            FontSize = 10, FontWeight = FontWeight.SemiBold, LetterSpacing = 0.8,
+            Foreground = P.TextTertiary, Margin = new Thickness(10, 0, 10, 4)
         });
-        return sp;
+        nav.Children.Add(MakeSideNavItem("settings", "settings", S.TabSettings));
+
+        dp.Children.Add(nav);
+        return dp;
     }
 
     private Control BuildBottomNav()
     {
-        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,*,*"), Margin = new Thickness(6) };
-        var items = NavItems();
+        var g = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,*,*") };
+        var items = new (string id, string icon, string label)[]
+        {
+            ("home", "home", S.TabHome),
+            ("configs", "servers", S.TabConfigs),
+            ("speed", "speed", S.TabSpeed),
+            ("settings", "settings", S.TabSettings)
+        };
         for (var i = 0; i < items.Length; i++)
         {
-            var btn = MakeNavButton(items[i].id, items[i].icon, items[i].label, vertical: false);
-            Grid.SetColumn(btn, i);
-            grid.Children.Add(btn);
-        }
-        return grid;
-    }
-
-    private (string id, string icon, string label)[] NavItems() =>
-    [
-        ("home", "◉", S.TabHome),
-        ("configs", "☰", $"{S.TabConfigs} ({_vault.Data.Profiles.Count})"),
-        ("speed", "⚡", S.TabSpeed),
-        ("settings", "⚙", S.TabSettings)
-    ];
-
-    private Button MakeNavButton(string id, string icon, string label, bool vertical)
-    {
-        var active = _activeTab == id;
-        var btn = new Button
-        {
-            CornerRadius = new CornerRadius(14),
-            Padding = vertical ? new Thickness(12, 10) : new Thickness(6, 8),
-            Background = active ? BrushOf("#1E3A5F") : Brushes.Transparent,
-            BorderBrush = active ? AccentBrush : Brushes.Transparent,
-            BorderThickness = new Thickness(1),
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            HorizontalContentAlignment = vertical ? HorizontalAlignment.Left : HorizontalAlignment.Center,
-            Content = vertical
-                ? (Control)new StackPanel
-                {
-                    Orientation = Orientation.Horizontal, Spacing = 10,
-                    Children =
-                    {
-                        new TextBlock { Text = icon, FontSize = 15, Foreground = active ? AccentBrush : MutedBrush },
-                        new TextBlock { Text = label, FontSize = 13, FontWeight = active ? FontWeight.SemiBold : FontWeight.Normal, Foreground = active ? FgBrush : MutedBrush }
-                    }
-                }
-                : new StackPanel
+            var item = items[i];
+            var active = _activeTab == item.id;
+            var btn = new Button
+            {
+                Background = active ? P.StateSelected : Brushes.Transparent,
+                BorderBrush = active ? P.StateSelectedBorder : Brushes.Transparent,
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(11),
+                Padding = new Thickness(4, 7),
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Center,
+                Cursor = new Cursor(StandardCursorType.Hand),
+                Content = new StackPanel
                 {
                     Spacing = 2, HorizontalAlignment = HorizontalAlignment.Center,
                     Children =
                     {
-                        new TextBlock { Text = icon, FontSize = 15, Foreground = active ? AccentBrush : MutedBrush, HorizontalAlignment = HorizontalAlignment.Center },
-                        new TextBlock { Text = label.Split(' ')[0], FontSize = 10.5, Foreground = active ? FgBrush : MutedBrush, HorizontalAlignment = HorizontalAlignment.Center }
+                        PrismIcons.Make(item.icon, 16, active ? P.Accent : P.TextTertiary),
+                        new TextBlock { Text = item.label, FontSize = 10.5, FontWeight = active ? FontWeight.SemiBold : FontWeight.Medium, Foreground = active ? P.TextPrimary : P.TextTertiary, HorizontalAlignment = HorizontalAlignment.Center }
                     }
                 }
-        };
-        btn.Click += (_, _) =>
+            };
+            btn.Click += (_, _) => { _activeTab = item.id; BuildShell(); };
+            SetCol(btn, i);
+            g.Children.Add(btn);
+        }
+        return g;
+    }
+
+    private Control MakeSideNavItem(string id, string icon, string label, int? count = null)
+    {
+        var active = _activeTab == id;
+        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
+        var ic = PrismIcons.Make(icon, 16, active ? P.Accent : P.TextTertiary);
+        var tb = new TextBlock
         {
-            _activeTab = id;
-            BuildShell();
+            Text = label, FontSize = 13, FontWeight = active ? FontWeight.SemiBold : FontWeight.Medium,
+            Foreground = active ? P.TextPrimary : P.TextSecondary,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(10, 0, 6, 0),
+            TextTrimming = TextTrimming.CharacterEllipsis
         };
+        row.Children.Add(ic);
+        SetCol(tb, 1); row.Children.Add(tb);
+
+        if (count.HasValue)
+        {
+            var badge = new TextBlock
+            {
+                Text = count.Value.ToString(), FontSize = 11, FontWeight = FontWeight.Medium,
+                Foreground = active ? P.TextSecondary : P.TextTertiary,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(4, 0, 2, 0)
+            };
+            SetCol(badge, 2); row.Children.Add(badge);
+        }
+
+        var btn = new Button
+        {
+            Height = 34, CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(10, 0),
+            Background = active ? P.StateSelected : Brushes.Transparent,
+            BorderBrush = active ? P.StateSelectedBorder : Brushes.Transparent,
+            BorderThickness = new Thickness(1),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Cursor = new Cursor(StandardCursorType.Hand),
+            Content = row
+        };
+        btn.PointerEntered += (_, _) => { if (!active) btn.Background = P.StateHover; };
+        btn.PointerExited += (_, _) => { if (!active) btn.Background = Brushes.Transparent; };
+        btn.Click += (_, _) => { _activeTab = id; BuildShell(); };
         return btn;
     }
 
-    private Control BuildBrandHeader(bool compact)
+    private StackPanel BuildBrandHeader(bool compact)
     {
-        var logo = _logoBitmap != null
-            ? (Control)new Image { Source = _logoBitmap, Width = compact ? 38 : 44, Height = compact ? 38 : 44 }
-            : new Border { Width = 38, Height = 38, CornerRadius = new CornerRadius(10), Background = AccentBrush };
+        var logo = new Border
+        {
+            Width = compact ? 32 : 34, Height = compact ? 32 : 34,
+            CornerRadius = new CornerRadius(9),
+            Background = P.IsDark ? PrismPalette.Solid("#14151C") : PrismPalette.Solid("#FFFFFF"),
+            BorderBrush = P.BorderDefault, BorderThickness = new Thickness(1),
+            ClipToBounds = true,
+            Child = _logoBitmap != null
+                ? (Control)new Image { Source = _logoBitmap, Width = compact ? 28 : 30, Height = compact ? 28 : 30 }
+                : PrismIcons.Make("shield", 18, P.Accent)
+        };
 
         var credit = new TextBlock
         {
-            Text = AppMeta.AuthorCredit, FontSize = 11, Foreground = AccentBrush,
-            TextDecorations = TextDecorations.Underline, Cursor = new Cursor(StandardCursorType.Hand)
+            Text = AppMeta.AuthorCredit, FontSize = 10.5, Foreground = P.TextTertiary,
+            TextDecorations = TextDecorations.Underline, Cursor = new Cursor(StandardCursorType.Hand),
+            TextTrimming = TextTrimming.CharacterEllipsis
         };
+        credit.PointerEntered += (_, _) => credit.Foreground = P.Accent;
+        credit.PointerExited += (_, _) => credit.Foreground = P.TextTertiary;
         credit.PointerPressed += (_, _) => ProcessRunner.OpenUrlInBrowser(AppMeta.AuthorGitHubUrl);
 
         return new StackPanel
@@ -440,12 +721,151 @@ public sealed class MainWindow : Window
                     Spacing = 1, VerticalAlignment = VerticalAlignment.Center,
                     Children =
                     {
-                        new TextBlock { Text = S.AppName, FontSize = compact ? 15 : 18, FontWeight = FontWeight.Bold, Foreground = FgBrush },
+                        new TextBlock { Text = S.AppName, FontSize = compact ? 14 : 15, FontWeight = FontWeight.SemiBold, Foreground = P.TextPrimary },
                         credit
                     }
                 }
             }
         };
+    }
+
+    // ------------------------------------------------------------------
+    // MINIMAL TOP TOOLBAR (PRISM rhythm: 1 primary CTA + sleek search)
+    // ------------------------------------------------------------------
+    private Control BuildTopToolbar(bool wide)
+    {
+        var g = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
+
+        if (wide)
+        {
+            var primary = MakePrimaryButton(
+                S.AddConfig, "plus", OpenFamilyPickerModal, height: 32);
+            primary.VerticalAlignment = VerticalAlignment.Center;
+            g.Children.Add(primary);
+        }
+        else
+        {
+            g.Children.Add(BuildBrandHeader(compact: true));
+        }
+
+        // Sleek rounded search box with subtle Ctrl+K keycap (jumps directly into Configs)
+        var searchIcon = PrismIcons.Make("search", 14, P.TextTertiary);
+        _globalSearchBox = new TextBox
+        {
+            Text = _searchQuery,
+            Watermark = S.SearchPlaceholder,
+            BorderThickness = new Thickness(0),
+            Background = Brushes.Transparent,
+            Foreground = P.TextPrimary,
+            FontSize = 12.5,
+            VerticalContentAlignment = VerticalAlignment.Center,
+            Padding = new Thickness(0),
+            MinWidth = wide ? 170 : 90
+        };
+        _globalSearchBox.TextChanged += (_, _) =>
+        {
+            _searchQuery = _globalSearchBox.Text ?? "";
+            if (_activeTab != "configs" && !string.IsNullOrEmpty(_searchQuery))
+            {
+                _activeTab = "configs";
+                BuildShell();
+            }
+            else if (_activeTab == "configs")
+            {
+                PopulateConfigsList();
+            }
+        };
+
+        var kbd = new Border
+        {
+            IsVisible = wide,
+            Padding = new Thickness(5, 2), CornerRadius = new CornerRadius(5),
+            Background = P.ControlBg, BorderBrush = P.BorderDefault, BorderThickness = new Thickness(1),
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = new TextBlock { Text = "Ctrl K", FontSize = 9.5, FontWeight = FontWeight.Medium, Foreground = P.TextTertiary }
+        };
+
+        var searchShell = new Border
+        {
+            Height = 32,
+            CornerRadius = new CornerRadius(8),
+            Background = P.InputBg,
+            BorderBrush = P.InputBorder,
+            BorderThickness = new Thickness(1),
+            Padding = new Thickness(9, 0, 6, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = new Grid
+            {
+                ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"),
+                Children =
+                {
+                    searchIcon,
+                    SetCol(new Border { Margin = new Thickness(7, 0, 6, 0), Child = _globalSearchBox }, 1),
+                    SetCol(kbd, 2)
+                }
+            }
+        };
+
+        var rightCluster = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center,
+            Children = { searchShell }
+        };
+        if (wide)
+        {
+            var advPill = MakePillToggle(S.IsRtl ? "پیشرفته" : "Advanced", IsAdv, () =>
+            {
+                _ui.AdvancedUiMode = !_ui.AdvancedUiMode;
+                _ui.Save();
+                BuildShell();
+            });
+            rightCluster.Children.Add(advPill);
+        }
+        else
+        {
+            rightCluster.Children.Add(MakeIconButton("plus", 16, OpenFamilyPickerModal, size: 32, radius: 8, primaryAccent: true));
+        }
+
+        SetCol(rightCluster, 2);
+        g.Children.Add(rightCluster);
+        return g;
+    }
+
+    // ------------------------------------------------------------------
+    // BOTTOM 30px GLASS STATUS BAR
+    // ------------------------------------------------------------------
+    private Control BuildStatusBar()
+    {
+        var g = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        _statusDot = new Border { Width = 6, Height = 6, CornerRadius = new CornerRadius(3), Background = P.Neutral, VerticalAlignment = VerticalAlignment.Center };
+        _statusLeftText = new TextBlock { Text = S.Disconnected, FontSize = 11, FontFamily = P.FontMono, Foreground = P.TextTertiary, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+        g.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center, Children = { _statusDot, _statusLeftText } });
+
+        _statusRightText = new TextBlock { Text = $"v{AppMeta.Version}", FontSize = 11, Foreground = P.TextTertiary, VerticalAlignment = VerticalAlignment.Center };
+        SetCol(_statusRightText, 1);
+        g.Children.Add(_statusRightText);
+        return g;
+    }
+
+    private void UpdateStatusBar(ConnectionSnapshot snap, string duration)
+    {
+        if (_statusLeftText == null || _statusRightText == null || _statusDot == null) return;
+        var dotCol = snap.Phase switch
+        {
+            ConnectionPhase.Connected => P.Success,
+            ConnectionPhase.Preparing or ConnectionPhase.Connecting or ConnectionPhase.VerifyingTunnel or ConnectionPhase.Reconnecting => P.Info,
+            ConnectionPhase.KillSwitchHold or ConnectionPhase.Error => P.Danger,
+            _ => P.Neutral
+        };
+        _statusDot.Background = dotCol;
+        if (_sideStatusDot != null) _sideStatusDot.Background = dotCol;
+
+        var modeTag = _vault.Data.Preferences.FullTunnelMode ? S.FullTunnel : S.ProxyOnly;
+        var ksTag = _vault.Data.Preferences.KillSwitchHold ? (S.IsRtl ? " · Kill Switch" : " · Kill Switch") : "";
+        _statusLeftText.Text = snap.Phase == ConnectionPhase.Connected
+            ? $"↓ {Formatters.Rate(snap.DownBps)}  ↑ {Formatters.Rate(snap.UpBps)}  ·  {snap.ActiveProfileName}  ·  {duration}"
+            : $"{modeTag}{ksTag}  ·  {_vault.Data.Profiles.Count} {(S.IsRtl ? "کانفیگ" : "configs")}";
+        _statusRightText.Text = $"Iran VPN v{AppMeta.Version}" + (IsAdv ? " · ADV" : "");
     }
 
     private void RenderActiveTab()
@@ -460,253 +880,375 @@ public sealed class MainWindow : Window
     }
 
     // ------------------------------------------------------------------
-    // TAB 1: HOME (fixed single-screen, zero scrolling!)
+    // TAB 1: HOME — Calm, Minimal, Zero-Scroll Single Screen!
     // ------------------------------------------------------------------
     private Control BuildHomeView()
     {
         var prefs = _vault.Data.Preferences;
         var sel = _vault.Data.Profiles.FirstOrDefault(x => x.Id == prefs.SelectedProfileId);
-        var wide = Bounds.Width >= 760 || Width >= 760;
+        var wide = (Bounds.Width > 0 ? Bounds.Width : Width) >= 820;
 
-        var topBar = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = new Thickness(0, 0, 0, 12) };
-        topBar.Children.Add(wide
-            ? new TextBlock { Text = S.TabHome, FontSize = 20, FontWeight = FontWeight.Bold, Foreground = FgBrush, VerticalAlignment = VerticalAlignment.Center }
-            : BuildBrandHeader(compact: true));
-
-        var ftSwitch = new ToggleSwitch { IsChecked = prefs.FullTunnelMode, OnContent = S.FullTunnel, OffContent = S.ProxyOnly, FontSize = 11.5 };
-        ftSwitch.IsCheckedChanged += (_, _) =>
-        {
-            _vault.Update(v => v.Preferences.FullTunnelMode = ftSwitch.IsChecked == true);
-            UpdateHomeLive(_supervisor.Snapshot);
-        };
-        Grid.SetColumn(ftSwitch, 1);
-        topBar.Children.Add(ftSwitch);
-
-        // Giant circular glass Connect button
-        _connectIconText = new TextBlock { Text = "⏻", FontSize = 54, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-        _connectBtn = new Button
-        {
-            Width = 172, Height = 172, CornerRadius = new CornerRadius(86),
-            Background = BrushOf("#272F3D"),
-            BorderBrush = BorderGlassBrush,
-            BorderThickness = new Thickness(3),
-            HorizontalAlignment = HorizontalAlignment.Center,
-            HorizontalContentAlignment = HorizontalAlignment.Center,
-            VerticalContentAlignment = VerticalAlignment.Center,
-            Content = _connectIconText
-        };
-        _connectBtn.Click += async (_, _) => await ToggleConnectAsync();
-
-        _homeStatusText = new TextBlock { Text = S.Disconnected, FontSize = 19, FontWeight = FontWeight.Bold, Foreground = FgBrush, HorizontalAlignment = HorizontalAlignment.Center };
-        _homeRouteText = new TextBlock { Text = "Direct (No VPN)", FontSize = 11.5, Foreground = MutedBrush, HorizontalAlignment = HorizontalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
-
-        var switchBtn = MakeSecondaryButton(sel != null ? $"⇄ {sel.Name}" : S.NoConfigSelected, OpenQuickServerPicker);
-        switchBtn.HorizontalAlignment = HorizontalAlignment.Center;
-
-        var leftCol = new StackPanel
-        {
-            Spacing = 14, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center,
-            Children = { _connectBtn, _homeStatusText, _homeRouteText, switchBtn }
-        };
-
-        // Right column: telemetry metrics + sparkline
-        _homeServerText = MetricValue(sel?.Name ?? "—");
-        _homeProtoText = MetricValue(sel != null ? $"{sel.Protocol} · {ProtocolCatalog.ResolveEffectiveEngine(sel)}" : "—");
-        _homePingText = MetricValue(sel?.LastLatencyMs.HasValue == true ? $"{sel.LastLatencyMs} ms" : "—");
-        _homeExitIpText = MetricValue("—");
-        _homeDownText = MetricValue("0 B/s");
-        _homeUpText = MetricValue("0 B/s");
-        _homeUsedText = MetricValue("0 B");
-        _homeDurationText = MetricValue("00:00");
-
-        var metricsGrid = new Grid
-        {
-            ColumnDefinitions = new ColumnDefinitions("*,*"),
-            RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto")
-        };
-        AddMetricCell(metricsGrid, 0, 0, S.ActiveServer, _homeServerText);
-        AddMetricCell(metricsGrid, 0, 1, S.Protocol, _homeProtoText);
-        AddMetricCell(metricsGrid, 1, 0, S.Ping, _homePingText);
-        AddMetricCell(metricsGrid, 1, 1, S.ExitIp, _homeExitIpText);
-        AddMetricCell(metricsGrid, 2, 0, S.Download, _homeDownText);
-        AddMetricCell(metricsGrid, 2, 1, S.Upload, _homeUpText);
-        AddMetricCell(metricsGrid, 3, 0, S.TotalUsed, _homeUsedText);
-        AddMetricCell(metricsGrid, 3, 1, S.Duration, _homeDurationText);
-
-        _homeSparkline = new SparklineControl { Height = 82, Margin = new Thickness(4, 2) };
-        var sparkCard = MakeCard(new StackPanel
-        {
-            Spacing = 4,
-            Children =
-            {
-                new TextBlock { Text = $"{S.Download} (Green) · {S.Upload} (Blue)", FontSize = 10.5, Foreground = MutedBrush },
-                _homeSparkline
-            }
-        }, padding: new Thickness(12, 10));
-
-        var rightCol = new StackPanel { Spacing = 10, VerticalAlignment = VerticalAlignment.Center, Children = { metricsGrid, sparkCard } };
-
-        var mainContent = new Grid();
-        if (wide)
-        {
-            mainContent.ColumnDefinitions.Add(new ColumnDefinition(1, GridUnitType.Star));
-            mainContent.ColumnDefinitions.Add(new ColumnDefinition(1.25, GridUnitType.Star));
-            leftCol.Margin = new Thickness(0, 0, 9, 0);
-            rightCol.Margin = new Thickness(9, 0, 0, 0);
-            Grid.SetColumn(leftCol, 0);
-            Grid.SetColumn(rightCol, 1);
-            mainContent.Children.Add(leftCol);
-            mainContent.Children.Add(rightCol);
-        }
-        else
-        {
-            mainContent.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
-            mainContent.RowDefinitions.Add(new RowDefinition(1, GridUnitType.Star));
-            leftCol.Margin = new Thickness(0, 0, 0, 7);
-            rightCol.Margin = new Thickness(0, 7, 0, 0);
-            Grid.SetRow(leftCol, 0);
-            Grid.SetRow(rightCol, 1);
-            mainContent.Children.Add(leftCol);
-            mainContent.Children.Add(rightCol);
-        }
-
-        return new DockPanel
-        {
-            Margin = new Thickness(20, 16, 20, 14),
-            Children = { SetDock(topBar, Dock.Top), mainContent }
-        };
-    }
-
-    private void AddMetricCell(Grid g, int r, int c, string label, TextBlock valueTb)
-    {
-        var card = MakeCard(new StackPanel
+        // Calm page header
+        var head = new StackPanel
         {
             Spacing = 2,
             Children =
             {
-                new TextBlock { Text = label, FontSize = 10.5, Foreground = MutedBrush },
-                valueTb
+                new TextBlock { Text = S.TabHome, FontSize = 20, FontWeight = FontWeight.SemiBold, Foreground = P.TextPrimary },
+                new TextBlock { Text = S.IsRtl ? "کنترل سریع و خلوت اتصال" : "One-click secure tunnel control", FontSize = 12, Foreground = P.TextTertiary }
             }
-        }, padding: new Thickness(11, 8));
-        card.Margin = new Thickness(c == 0 ? 0 : 4, r == 0 ? 0 : 4, c == 1 ? 0 : 4, r == 3 ? 0 : 4);
-        Grid.SetRow(card, r);
-        Grid.SetColumn(card, c);
-        g.Children.Add(card);
-    }
+        };
 
-    private TextBlock MetricValue(string text) => new()
-    {
-        Text = text, FontSize = 13, FontWeight = FontWeight.SemiBold, Foreground = FgBrush,
-        TextTrimming = TextTrimming.CharacterEllipsis
-    };
+        // Tactile Connect Orb wrapped in clean invisible interactive surface
+        _connectOrb = new ConnectOrbControl { Palette = P, Width = wide ? 176 : 152, Height = wide ? 176 : 152, HorizontalAlignment = HorizontalAlignment.Center };
+        var orbHost = new Border
+        {
+            Background = Brushes.Transparent,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Cursor = new Cursor(StandardCursorType.Hand),
+            Child = _connectOrb
+        };
+        orbHost.PointerEntered += (_, _) => { _connectOrb.IsHovered = true; _connectOrb.InvalidateVisual(); };
+        orbHost.PointerExited += (_, _) => { _connectOrb.IsHovered = false; _connectOrb.IsPressed = false; _connectOrb.InvalidateVisual(); };
+        orbHost.PointerPressed += (_, _) => { _connectOrb.IsPressed = true; _connectOrb.InvalidateVisual(); };
+        orbHost.PointerReleased += async (_, _) =>
+        {
+            _connectOrb.IsPressed = false;
+            _connectOrb.InvalidateVisual();
+            await ToggleConnectAsync();
+        };
+
+        _homeStatusText = new TextBlock { Text = S.Disconnected, FontSize = 21, FontWeight = FontWeight.SemiBold, Foreground = P.TextPrimary, HorizontalAlignment = HorizontalAlignment.Center };
+        _homeRouteText = new TextBlock { Text = S.IsRtl ? "مستقیم · متصل نیست" : "Direct · Not connected", FontSize = 12.5, Foreground = P.TextTertiary, HorizontalAlignment = HorizontalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+
+        var heroCol = new StackPanel
+        {
+            Spacing = 10, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center,
+            Children = { orbHost, _homeStatusText, _homeRouteText }
+        };
+
+        // Right calm control stack: Active Server Card + Full Tunnel Toggle + 3-Stat Strip (+ Advanced Telemetry only when Advanced Mode ON)
+        var serverFam = sel != null ? ProtocolCatalog.ForProtocol(sel.Protocol) : null;
+        _homeServerNameText = new TextBlock
+        {
+            Text = sel?.Name ?? (S.IsRtl ? "کانفیگی انتخاب نشده" : "No server selected"),
+            FontSize = 13.5, FontWeight = FontWeight.SemiBold, Foreground = P.TextPrimary,
+            TextTrimming = TextTrimming.CharacterEllipsis
+        };
+        _homeServerMetaText = new TextBlock
+        {
+            Text = sel != null ? $"{sel.Protocol} · {sel.Server}:{sel.Port}" : (S.IsRtl ? "برای افزودن یا انتخاب کلیک کنید" : "Click to choose or add a config"),
+            FontSize = 11.5, FontFamily = sel != null ? P.FontMono : P.FontUi, Foreground = P.TextTertiary,
+            TextTrimming = TextTrimming.CharacterEllipsis
+        };
+        var serverRow = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
+        serverRow.Children.Add(MakeProtocolTile(serverFam?.ColorHex ?? "#646979", serverFam?.ShortCode ?? "—", size: 34));
+        serverRow.Children.Add(SetCol(new StackPanel { Spacing = 2, Margin = new Thickness(12, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center, Children = { _homeServerNameText, _homeServerMetaText } }, 1));
+        serverRow.Children.Add(SetCol(PrismIcons.Make(S.IsRtl ? "chevron-left" : "chevron-right", 16, P.TextTertiary), 2));
+
+        var serverCard = MakeRaisedCard(serverRow, padding: new Thickness(14, 12), radius: 12);
+        serverCard.Cursor = new Cursor(StandardCursorType.Hand);
+        serverCard.PointerEntered += (_, _) => serverCard.BorderBrush = P.BorderStrong;
+        serverCard.PointerExited += (_, _) => serverCard.BorderBrush = P.BorderDefault;
+        serverCard.PointerPressed += (_, _) => OpenQuickServerPicker();
+
+        // Single clean Full Tunnel switch card
+        var ftSwitch = MakePrismSwitch(prefs.FullTunnelMode, val =>
+        {
+            _vault.Update(v => v.Preferences.FullTunnelMode = val);
+            UpdateHomeLive(_supervisor.Snapshot);
+        });
+        var ftGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
+        ftGrid.Children.Add(MakeIconTile("shield-check", P.Accent, P.AccentSoft, 30));
+        ftGrid.Children.Add(SetCol(new StackPanel
+        {
+            Spacing = 1, Margin = new Thickness(11, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center,
+            Children =
+            {
+                new TextBlock { Text = S.FullTunnel, FontSize = 13, FontWeight = FontWeight.SemiBold, Foreground = P.TextPrimary },
+                new TextBlock { Text = prefs.FullTunnelMode ? (S.IsRtl ? "عبور کل ترافیک دستگاه از تونل" : "Route all device traffic through VPN") : (S.IsRtl ? "فقط حالت پروکسی سیستم" : "Proxy-only mode for compatible apps"), FontSize = 11.5, Foreground = P.TextTertiary }
+            }
+        }, 1));
+        ftGrid.Children.Add(SetCol(ftSwitch, 2));
+        var ftCard = MakeRaisedCard(ftGrid, padding: new Thickness(14, 10), radius: 12);
+
+        // Clean 3-stat horizontal strip (PRISM details-window card rhythm!)
+        _homePingText = StatValue("—");
+        _homeExitIpText = StatValue("—", mono: true);
+        _homeUsedText = StatValue("0 B", mono: true);
+        _homeDurationText = StatValue("00:00", mono: true);
+
+        var statsGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,*") };
+        statsGrid.Children.Add(SetCol(WithMargin(MakeStatTile(S.Ping, _homePingText), 0, 0, 4, 0), 0));
+        statsGrid.Children.Add(SetCol(WithMargin(MakeStatTile(S.ExitIp, _homeExitIpText), 4, 0, 4, 0), 1));
+        statsGrid.Children.Add(SetCol(WithMargin(MakeStatTile(S.TotalUsed, _homeUsedText), 4, 0, 0, 0), 2));
+
+        var rightStack = new StackPanel
+        {
+            Spacing = 10, VerticalAlignment = VerticalAlignment.Center,
+            MaxWidth = 440,
+            Children = { serverCard, ftCard, statsGrid }
+        };
+
+        // ONLY revealed in Advanced Mode (keeps default Home ultra-clean!)
+        if (IsAdv)
+        {
+            _homeEngineAdvText = new TextBlock { Text = "—", FontSize = 11.5, FontFamily = P.FontMono, Foreground = P.TextSecondary, TextTrimming = TextTrimming.CharacterEllipsis };
+            _homeRxTxAdvText = new TextBlock { Text = "↓ 0 B · ↑ 0 B", FontSize = 11.5, FontFamily = P.FontMono, Foreground = P.TextSecondary };
+            var leakBtn = MakeSubtleButton(S.IsRtl ? "تست نشت" : "Leak Check", "shield", async () =>
+            {
+                var res = await _supervisor.RunLeakCheckAsync();
+                ShowModal(S.LeakCheck, new TextBlock
+                {
+                    Text = $"Active Tunnel: {(res.VpnActive ? "YES" : "NO (Direct)")}\nIPv4 Observed: {res.DirectOrActiveIpv4}\nIPv6 Observed: {res.Ipv6Observed}\n\n{res.Note}",
+                    Foreground = P.TextPrimary, FontFamily = P.FontMono, FontSize = 12, TextWrapping = TextWrapping.Wrap
+                });
+            });
+            leakBtn.Margin = new Thickness(14, 0, 0, 0);
+            leakBtn.VerticalAlignment = VerticalAlignment.Center;
+            _homeRxTxAdvText.TextWrapping = TextWrapping.Wrap;
+            var advGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+            advGrid.Children.Add(new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center, Children = { new TextBlock { Text = S.IsRtl ? "جزئیات پیشرفته" : "ADVANCED TELEMETRY", FontSize = 10, FontWeight = FontWeight.SemiBold, LetterSpacing = 0.7, Foreground = P.TextTertiary }, _homeEngineAdvText, _homeRxTxAdvText } });
+            advGrid.Children.Add(SetCol(leakBtn, 1));
+            rightStack.Children.Add(MakeRaisedCard(advGrid, padding: new Thickness(14, 10), radius: 12));
+        }
+
+        // Main responsive grid (centered, spacious, zero scrolling!)
+        var mainGrid = new Grid { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Stretch };
+        if (wide)
+        {
+            mainGrid.ColumnDefinitions.Add(new ColumnDefinition(1, GridUnitType.Star));
+            mainGrid.ColumnDefinitions.Add(new ColumnDefinition(1.18, GridUnitType.Star));
+            heroCol.Margin = new Thickness(0, 0, 18, 0);
+            rightStack.HorizontalAlignment = HorizontalAlignment.Stretch;
+            rightStack.Margin = new Thickness(12, 0, 0, 0);
+            mainGrid.Children.Add(heroCol);
+            mainGrid.Children.Add(SetCol(rightStack, 1));
+        }
+        else
+        {
+            mainGrid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+            mainGrid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+            heroCol.Margin = new Thickness(0, 8, 0, 18);
+            rightStack.HorizontalAlignment = HorizontalAlignment.Stretch;
+            mainGrid.Children.Add(heroCol);
+            mainGrid.Children.Add(SetRow(rightStack, 1));
+        }
+
+        return new DockPanel
+        {
+            Margin = new Thickness(wide ? 28 : 16, wide ? 22 : 16, wide ? 28 : 16, 18),
+            Children =
+            {
+                SetDock(head, Dock.Top),
+                new Border { MaxWidth = 860, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Child = mainGrid }
+            }
+        };
+    }
 
     private void UpdateHomeLive(ConnectionSnapshot snap)
     {
-        if (_connectBtn == null || _homeStatusText == null) return;
-        var (statusLabel, btnBg, borderCol) = snap.Phase switch
+        var dur = snap.StartedAtMs > 0 ? Formatters.Duration(snap.StartedAtMs) : "00:00";
+        UpdateStatusBar(snap, dur);
+
+        // Update sidebar mini speed card
+        if (_sideSpeedValText != null) _sideSpeedValText.Text = Formatters.Rate(snap.DownBps);
+        if (_sideSpeedPeakText != null) _sideSpeedPeakText.Text = $"{(S.IsRtl ? "آپلود" : "Up")}: {Formatters.Rate(snap.UpBps)} · {Formatters.Bytes(snap.SessionRxBytes + snap.SessionTxBytes)}";
+        if (_sideActiveBadgeText != null)
         {
-            ConnectionPhase.Connected => (S.Connected, "#14532D", "#22C55E"),
-            ConnectionPhase.Preparing => (S.Preparing, "#1E3A8A", "#3B82F6"),
-            ConnectionPhase.Connecting => (S.Connecting, "#1E3A8A", "#3B82F6"),
-            ConnectionPhase.VerifyingTunnel => (S.Verifying, "#1E3A8A", "#60A5FA"),
-            ConnectionPhase.Reconnecting => (S.Reconnecting, "#78350F", "#F59E0B"),
-            ConnectionPhase.KillSwitchHold => (S.KillSwitchHold, "#7F1D1D", "#EF4444"),
-            ConnectionPhase.Error => (S.ErrorState, "#7F1D1D", "#EF4444"),
-            _ => (S.Disconnected, "#1F2633", "#3B4659")
+            _sideActiveBadgeText.Text = snap.Phase == ConnectionPhase.Connected ? (S.IsRtl ? "متصل" : "Live") : (S.IsRtl ? "آماده" : "Idle");
+            _sideActiveBadgeText.Foreground = snap.Phase == ConnectionPhase.Connected ? P.Success : P.TextTertiary;
+        }
+        if (_sideStatusText != null)
+        {
+            _sideStatusText.Text = snap.Phase switch
+            {
+                ConnectionPhase.Connected => S.Connected,
+                ConnectionPhase.Connecting or ConnectionPhase.Preparing or ConnectionPhase.VerifyingTunnel => S.Connecting,
+                ConnectionPhase.Reconnecting => S.Reconnecting,
+                ConnectionPhase.KillSwitchHold => S.KillSwitchHold,
+                ConnectionPhase.Error => S.ErrorState,
+                _ => S.Disconnected
+            };
+        }
+        if (_sideSparkline != null)
+        {
+            _sideSparkline.IsDark = IsDark;
+            _sideSparkline.PrimaryColor = snap.Phase == ConnectionPhase.Connected ? P.SuccessColor : P.AccentColor;
+            _sideSparkline.PrimarySeries = _supervisor.DownHistory.ToList();
+            _sideSparkline.SecondarySeries = _supervisor.UpHistory.ToList();
+            _sideSparkline.InvalidateVisual();
+        }
+
+        if (_connectOrb == null || _homeStatusText == null) return;
+
+        var (label, stateKey) = snap.Phase switch
+        {
+            ConnectionPhase.Connected => (S.Connected, "connected"),
+            ConnectionPhase.Preparing => (S.Preparing, "connecting"),
+            ConnectionPhase.Connecting => (S.Connecting, "connecting"),
+            ConnectionPhase.VerifyingTunnel => (S.Verifying, "connecting"),
+            ConnectionPhase.Reconnecting => (S.Reconnecting, "connecting"),
+            ConnectionPhase.KillSwitchHold => (S.KillSwitchHold, "hold"),
+            ConnectionPhase.Error => (S.ErrorState, "error"),
+            _ => (S.Disconnected, "disconnected")
         };
 
-        _connectBtn.Background = BrushOf(btnBg);
-        _connectBtn.BorderBrush = BrushOf(borderCol);
-        _homeStatusText.Text = statusLabel;
-        _homeRouteText!.Text = string.IsNullOrWhiteSpace(snap.StatusDetail) ? snap.RouteLabel : snap.StatusDetail;
+        _connectOrb.Palette = P;
+        _connectOrb.State = stateKey;
+        _connectOrb.InvalidateVisual();
+
+        _homeStatusText.Text = label;
+        _homeStatusText.Foreground = stateKey switch
+        {
+            "connected" => P.Success,
+            "connecting" => P.Info,
+            "hold" or "error" => P.Danger,
+            _ => P.TextPrimary
+        };
+        if (_homeRouteText != null)
+        {
+            var rawDetail = string.IsNullOrWhiteSpace(snap.StatusDetail) ? snap.RouteLabel : snap.StatusDetail;
+            _homeRouteText.Text = snap.Phase == ConnectionPhase.Disconnected && (rawDetail == "Disconnected" || rawDetail == S.Disconnected)
+                ? (S.IsRtl ? "مستقیم · بدون محافظت VPN" : "Direct · Not protected")
+                : rawDetail;
+        }
 
         var sel = _vault.Data.Profiles.FirstOrDefault(x => x.Id == _vault.Data.Preferences.SelectedProfileId);
-        if (_homeServerText != null) _homeServerText.Text = string.IsNullOrEmpty(snap.ActiveProfileName) ? (sel?.Name ?? "—") : snap.ActiveProfileName;
-        if (_homeProtoText != null) _homeProtoText.Text = string.IsNullOrEmpty(snap.ActiveProtocol)
-            ? (sel != null ? $"{sel.Protocol} · {ProtocolCatalog.ResolveEffectiveEngine(sel)}" : "—")
-            : $"{snap.ActiveProtocol} · {snap.ActiveEngine}";
-        if (_homePingText != null) _homePingText.Text = snap.LatencyMs.HasValue
-            ? $"{snap.LatencyMs} ms ({snap.ProbeType})"
-            : (sel?.LastLatencyMs.HasValue == true ? $"{sel.LastLatencyMs} ms" : "—");
-        if (_homeExitIpText != null) _homeExitIpText.Text = string.IsNullOrEmpty(snap.ExitIp) ? "—" : snap.ExitIp;
-        if (_homeDownText != null) _homeDownText.Text = Formatters.Rate(snap.DownBps);
-        if (_homeUpText != null) _homeUpText.Text = Formatters.Rate(snap.UpBps);
-        if (_homeUsedText != null) _homeUsedText.Text = Formatters.Bytes(snap.SessionRxBytes + snap.SessionTxBytes);
-        if (_homeSparkline != null)
-        {
-            _homeSparkline.PrimarySeries = _supervisor.DownHistory.ToList();
-            _homeSparkline.SecondarySeries = _supervisor.UpHistory.ToList();
-            _homeSparkline.InvalidateVisual();
-        }
+        if (_homeServerNameText != null)
+            _homeServerNameText.Text = !string.IsNullOrEmpty(snap.ActiveProfileName) ? snap.ActiveProfileName : (sel?.Name ?? (S.IsRtl ? "کانفیگی انتخاب نشده" : "No server selected"));
+        if (_homeServerMetaText != null && sel != null)
+            _homeServerMetaText.Text = $"{sel.Protocol} · {sel.Server}:{sel.Port}";
+        if (_homePingText != null)
+            _homePingText.Text = snap.LatencyMs.HasValue ? $"{snap.LatencyMs} ms" : (sel?.LastLatencyMs.HasValue == true ? $"{sel.LastLatencyMs} ms" : "—");
+        if (_homeExitIpText != null)
+            _homeExitIpText.Text = string.IsNullOrEmpty(snap.ExitIp) ? "—" : snap.ExitIp;
+        if (_homeUsedText != null)
+            _homeUsedText.Text = Formatters.Bytes(snap.SessionRxBytes + snap.SessionTxBytes);
+        if (_homeDurationText != null)
+            _homeDurationText.Text = dur;
+        if (_homeEngineAdvText != null)
+            _homeEngineAdvText.Text = sel != null ? $"Engine: {(string.IsNullOrEmpty(snap.ActiveEngine) ? ProtocolCatalog.ResolveEffectiveEngine(sel) : snap.ActiveEngine)} · Probe: {(string.IsNullOrEmpty(snap.ProbeType) ? "—" : snap.ProbeType)}" : "—";
+        if (_homeRxTxAdvText != null)
+            _homeRxTxAdvText.Text = $"↓ {Formatters.Bytes(snap.SessionRxBytes)}  ·  ↑ {Formatters.Bytes(snap.SessionTxBytes)}  ·  Duration {dur}";
     }
 
     private void OpenQuickServerPicker()
     {
         var sp = new StackPanel { Spacing = 6 };
         if (_vault.Data.Profiles.Count == 0)
-            sp.Children.Add(new TextBlock { Text = S.NoConfigSelected, Foreground = MutedBrush });
-        foreach (var p in _vault.Data.Profiles)
         {
-            var captured = p;
-            sp.Children.Add(MakeRowButton($"{p.Name}  ·  {p.Protocol}  ({(p.LastLatencyMs.HasValue ? p.LastLatencyMs + " ms" : "—")})", () =>
+            sp.Children.Add(new TextBlock { Text = S.NoConfigSelected, Foreground = P.TextSecondary, Margin = new Thickness(0, 6, 0, 10) });
+            sp.Children.Add(MakePrimaryButton(S.AddConfig, "plus", () => { CloseModal(); OpenFamilyPickerModal(); }));
+        }
+        else
+        {
+            foreach (var prof in _vault.Data.Profiles)
             {
-                _vault.Update(v => v.Preferences.SelectedProfileId = captured.Id);
-                CloseModal();
-                RenderActiveTab();
-                UpdateHomeLive(_supervisor.Snapshot);
-            }));
+                var captured = prof;
+                var selected = prof.Id == _vault.Data.Preferences.SelectedProfileId;
+                var fam = ProtocolCatalog.ForProtocol(prof.Protocol);
+                var pingText = prof.LastTestFailed ? "Timeout" : prof.LastLatencyMs.HasValue ? $"{prof.LastLatencyMs} ms" : "—";
+                var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
+                row.Children.Add(MakeProtocolTile(fam.ColorHex, fam.ShortCode, 28));
+                row.Children.Add(SetCol(new StackPanel
+                {
+                    Spacing = 1, Margin = new Thickness(10, 0), VerticalAlignment = VerticalAlignment.Center,
+                    Children =
+                    {
+                        new TextBlock { Text = prof.Name, FontSize = 13, FontWeight = FontWeight.Medium, Foreground = P.TextPrimary, TextTrimming = TextTrimming.CharacterEllipsis },
+                        new TextBlock { Text = prof.Protocol, FontSize = 11, Foreground = P.TextTertiary }
+                    }
+                }, 1));
+                row.Children.Add(SetCol(new TextBlock { Text = pingText, FontSize = 11.5, FontFamily = P.FontMono, Foreground = prof.LastTestFailed ? P.Danger : prof.LastLatencyMs < 180 ? P.Success : P.TextTertiary, VerticalAlignment = VerticalAlignment.Center }, 2));
+
+                var btn = new Button
+                {
+                    HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                    Padding = new Thickness(10, 8), CornerRadius = new CornerRadius(9),
+                    Background = selected ? P.StateSelected : P.ControlBg,
+                    BorderBrush = selected ? P.StateSelectedBorder : P.BorderSubtle,
+                    BorderThickness = new Thickness(1),
+                    Cursor = new Cursor(StandardCursorType.Hand),
+                    Content = row
+                };
+                btn.Click += (_, _) =>
+                {
+                    _vault.Update(v => v.Preferences.SelectedProfileId = captured.Id);
+                    CloseModal();
+                    RenderActiveTab();
+                    UpdateHomeLive(_supervisor.Snapshot);
+                };
+                sp.Children.Add(btn);
+            }
         }
         ShowModal(S.ActiveServer, sp);
     }
 
     // ------------------------------------------------------------------
-    // TAB 2: UNIFIED CONFIGS (Left hamburger ☰, Right + add button)
+    // TAB 2: CONFIGS — PRISM-Style Calm Inset Sheet + Segmented Filter
     // ------------------------------------------------------------------
     private Control BuildConfigsView()
     {
-        var menuBtn = new Button
-        {
-            Content = "☰", Width = 40, Height = 38, CornerRadius = new CornerRadius(12),
-            Background = SurfaceAltBrush, Foreground = FgBrush, FontSize = 16,
-            HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center
-        };
-        menuBtn.Click += (_, _) => OpenManageAllModal();
+        var wide = (Bounds.Width > 0 ? Bounds.Width : Width) >= 820;
 
-        _configsCountBadge = new TextBlock
+        _configsSubtitle = new TextBlock { Text = ConfigsSummaryText(), FontSize = 12, Foreground = P.TextTertiary };
+        var titleStack = new StackPanel
         {
-            Text = $"{S.TabConfigs} ({_vault.Data.Profiles.Count})",
-            FontSize = 18, FontWeight = FontWeight.Bold, Foreground = FgBrush,
-            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
+            Spacing = 2,
+            Children =
+            {
+                new TextBlock { Text = S.TabConfigs, FontSize = 20, FontWeight = FontWeight.SemiBold, Foreground = P.TextPrimary },
+                _configsSubtitle
+            }
         };
 
-        var addBtn = new Button
+        var filters = MakeSegmented(
+            [("all", S.FilterAll), ("healthy", S.FilterHealthy), ("fav", S.FilterFavorites)],
+            _filterMode,
+            k => { _filterMode = k; RenderActiveTab(); });
+
+        var densityBtn = MakeIconButton(IsCompact ? "grid" : "list", 15, () =>
         {
-            Content = "+", Width = 42, Height = 38, CornerRadius = new CornerRadius(12),
-            Background = AccentBrush, Foreground = Brushes.White, FontSize = 20, FontWeight = FontWeight.Bold,
-            HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center
-        };
-        addBtn.Click += (_, _) => OpenFamilyPickerModal();
+            _ui.Density = IsCompact ? "comfortable" : "compact";
+            _ui.Save();
+            RenderActiveTab();
+        }, size: 30, radius: 8, tooltip: IsCompact ? "Comfortable" : "Compact");
 
-        var topBar = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Margin = new Thickness(0, 0, 0, 10) };
-        topBar.Children.Add(menuBtn);
-        Grid.SetColumn(_configsCountBadge, 1);
-        topBar.Children.Add(_configsCountBadge);
-        Grid.SetColumn(addBtn, 2);
-        topBar.Children.Add(addBtn);
+        var pingBtn = MakeSubtleButton(S.PingAll, "bolt", StartPingAll);
+        var manageBtn = MakeIconButton("menu", 16, OpenManageAllModal, size: 30, radius: 8, tooltip: S.MenuTitle);
+        var addBtn = MakePrimaryButton(S.IsRtl ? "افزودن" : "Add", "plus", OpenFamilyPickerModal, height: 30);
 
-        var searchBox = new TextBox
+        var controlsRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
+        if (wide)
         {
-            Text = _searchQuery, Watermark = S.SearchPlaceholder,
-            Background = SurfaceBrush, Foreground = FgBrush, CornerRadius = new CornerRadius(12)
-        };
-        searchBox.TextChanged += (_, _) => { _searchQuery = searchBox.Text ?? ""; PopulateConfigsList(); };
+            controlsRow.Children.Add(filters);
+            controlsRow.Children.Add(densityBtn);
+            controlsRow.Children.Add(pingBtn);
+            controlsRow.Children.Add(manageBtn);
+        }
+        else
+        {
+            controlsRow.Children.Add(manageBtn);
+            controlsRow.Children.Add(addBtn);
+        }
 
-        _pingProgressText = new TextBlock { Text = _pingAllStatus, FontSize = 11.5, Foreground = AccentBrush, IsVisible = !string.IsNullOrEmpty(_pingAllStatus), Margin = new Thickness(4, 4, 0, 0) };
+        var topRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = new Thickness(0, 0, 0, 10) };
+        topRow.Children.Add(titleStack);
+        topRow.Children.Add(SetCol(controlsRow, 1));
 
-        _configsListHost = new StackPanel { Spacing = 8 };
-        PopulateConfigsList();
+        var headerStack = new StackPanel { Spacing = 8, Margin = new Thickness(wide ? 22 : 14, 18, wide ? 22 : 14, 10), Children = { topRow } };
+        if (!wide)
+        {
+            var subBar = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+            subBar.Children.Add(filters);
+            subBar.Children.Add(SetCol(pingBtn, 1));
+            headerStack.Children.Add(subBar);
+        }
 
-        var header = new StackPanel { Spacing = 8, Margin = new Thickness(0, 0, 0, 10), Children = { topBar, searchBox, _pingProgressText } };
+        _pingProgressText = new TextBlock { Text = _pingAllStatus, FontSize = 11.5, Foreground = P.Info, IsVisible = !string.IsNullOrEmpty(_pingAllStatus) };
+        headerStack.Children.Add(_pingProgressText);
+
         if (_multiSelectMode)
         {
             var bulkBar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
@@ -717,26 +1259,37 @@ public sealed class MainWindow : Window
                 _multiSelectMode = false;
                 BuildShell();
             }));
-            bulkBar.Children.Add(MakeSecondaryButton(S.Cancel, () => { _selectedIds.Clear(); _multiSelectMode = false; BuildShell(); }));
-            header.Children.Add(bulkBar);
+            bulkBar.Children.Add(MakeSubtleButton(S.Cancel, "x", () => { _selectedIds.Clear(); _multiSelectMode = false; BuildShell(); }));
+            headerStack.Children.Add(bulkBar);
         }
+
+        headerStack.Children.Add(new Border { Height = 1, Background = P.Divider });
+
+        _configsListHost = new StackPanel { Spacing = IsCompact ? 2 : 6, Margin = new Thickness(wide ? 18 : 12, 0, wide ? 18 : 12, 16) };
+        PopulateConfigsList();
 
         return new DockPanel
         {
-            Margin = new Thickness(20, 16, 20, 14),
             Children =
             {
-                SetDock(header, Dock.Top),
+                SetDock(headerStack, Dock.Top),
                 new ScrollViewer { Content = _configsListHost, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }
             }
         };
+    }
+
+    private string ConfigsSummaryText()
+    {
+        var total = _vault.Data.Profiles.Count;
+        var healthy = _vault.Data.Profiles.Count(p => p.LastLatencyMs.HasValue && !p.LastTestFailed);
+        return S.IsRtl ? $"{total} کانفیگ ذخیره شده · {healthy} سالم" : $"{total} saved · {healthy} healthy";
     }
 
     private void PopulateConfigsList()
     {
         if (_configsListHost == null) return;
         _configsListHost.Children.Clear();
-        if (_configsCountBadge != null) _configsCountBadge.Text = $"{S.TabConfigs} ({_vault.Data.Profiles.Count})";
+        if (_configsSubtitle != null) _configsSubtitle.Text = ConfigsSummaryText();
 
         var q = _vault.Data.Profiles.AsEnumerable();
         if (!string.IsNullOrWhiteSpace(_searchQuery))
@@ -755,84 +1308,100 @@ public sealed class MainWindow : Window
         var items = q.ToList();
         if (items.Count == 0)
         {
-            _configsListHost.Children.Add(MakeCard(new TextBlock { Text = S.NoConfigSelected, Foreground = MutedBrush, HorizontalAlignment = HorizontalAlignment.Center }, padding: new Thickness(18)));
+            var empty = new StackPanel
+            {
+                Spacing = 12, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 48, 0, 0),
+                Children =
+                {
+                    MakeIconTile("servers", P.TextTertiary, P.ControlBg, 44),
+                    new TextBlock { Text = S.NoConfigSelected, FontSize = 13.5, Foreground = P.TextSecondary, HorizontalAlignment = HorizontalAlignment.Center },
+                    MakePrimaryButton(S.AddConfig, "plus", OpenFamilyPickerModal)
+                }
+            };
+            empty.Children[0].HorizontalAlignment = HorizontalAlignment.Center;
+            empty.Children[2].HorizontalAlignment = HorizontalAlignment.Center;
+            _configsListHost.Children.Add(empty);
             return;
         }
 
-        var cols = Bounds.Width >= 1220 ? 3 : (Bounds.Width >= 760 ? 2 : 1);
         var selectedId = _vault.Data.Preferences.SelectedProfileId;
+        var activeConnId = _supervisor.Snapshot.Phase == ConnectionPhase.Connected ? _supervisor.Snapshot.ActiveProfileId : "";
 
-        for (var i = 0; i < items.Count; i += cols)
-        {
-            var rowGrid = new Grid();
-            for (var c = 0; c < cols; c++) rowGrid.ColumnDefinitions.Add(new ColumnDefinition(1, GridUnitType.Star));
-            for (var c = 0; c < cols && i + c < items.Count; c++)
-            {
-                var card = BuildCompactConfigCard(items[i + c], items[i + c].Id == selectedId);
-                card.Margin = new Thickness(c == 0 ? 0 : 4, 0, c == cols - 1 ? 0 : 4, 0);
-                Grid.SetColumn(card, c);
-                rowGrid.Children.Add(card);
-            }
-            _configsListHost.Children.Add(rowGrid);
-        }
+        foreach (var prof in items)
+            _configsListHost.Children.Add(BuildPrismConfigRow(prof, prof.Id == selectedId, prof.Id == activeConnId));
     }
 
-    private Control BuildCompactConfigCard(VpnProfile p, bool isSelected)
+    private Control BuildPrismConfigRow(VpnProfile prof, bool isSelected, bool isLiveConnected)
     {
-        var fam = ProtocolCatalog.ForProtocol(p.Protocol);
-        var badge = new Border
-        {
-            Width = 34, Height = 34, CornerRadius = new CornerRadius(10),
-            Background = BrushOf(fam.ColorHex),
-            Child = new TextBlock { Text = fam.ShortCode, FontSize = 11, FontWeight = FontWeight.Bold, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }
-        };
+        var fam = ProtocolCatalog.ForProtocol(prof.Protocol);
+        var effEng = ProtocolCatalog.ResolveEffectiveEngine(prof);
+        var pingBrush = prof.LastTestFailed ? P.Danger : !prof.LastLatencyMs.HasValue ? P.TextTertiary : prof.LastLatencyMs < 150 ? P.Success : prof.LastLatencyMs < 350 ? P.Warning : P.Danger;
+        var pingText = prof.LastTestFailed ? "Timeout" : prof.LastLatencyMs.HasValue ? $"{prof.LastLatencyMs} ms" : "—";
 
-        var pingColor = p.LastTestFailed ? RedBrush : !p.LastLatencyMs.HasValue ? MutedBrush : p.LastLatencyMs < 150 ? GreenBrush : p.LastLatencyMs < 350 ? AmberBrush : RedBrush;
-        var pingText = p.LastTestFailed ? "Timeout" : p.LastLatencyMs.HasValue ? $"{p.LastLatencyMs} ms" : "—";
-        var effEng = ProtocolCatalog.ResolveEffectiveEngine(p);
-
-        var title = new TextBlock { Text = (p.IsFavorite ? "★ " : "") + p.Name, FontSize = 13, FontWeight = FontWeight.SemiBold, Foreground = FgBrush, TextTrimming = TextTrimming.CharacterEllipsis };
-        var sub = new TextBlock { Text = $"{p.Protocol} · {effEng}" + (p.Quota.Enabled ? $" · {Formatters.Bytes(p.Quota.UsedTotalBytes)}/{p.Quota.LimitValue:0.#}{p.Quota.Unit}" : ""), FontSize = 10.5, Foreground = MutedBrush, TextTrimming = TextTrimming.CharacterEllipsis };
-        var infoStack = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 8, 0), Children = { title, sub } };
-
-        var pingTb = new TextBlock { Text = pingText, FontSize = 11.5, FontWeight = FontWeight.SemiBold, Foreground = pingColor, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 8, 0) };
-
-        var menuBtn = new Button
-        {
-            Content = "⋮", Width = 30, Height = 30, CornerRadius = new CornerRadius(8),
-            Background = Brushes.Transparent, Foreground = FgBrush, FontSize = 16,
-            HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center
-        };
-        menuBtn.Click += (_, _) => OpenProfileActionsModal(p);
-
-        Control leftControl = badge;
+        Control lead = MakeProtocolTile(fam.ColorHex, fam.ShortCode, size: IsCompact ? 24 : 30);
         if (_multiSelectMode)
         {
-            var cb = new CheckBox { IsChecked = _selectedIds.Contains(p.Id), VerticalAlignment = VerticalAlignment.Center };
-            cb.IsCheckedChanged += (_, _) => { if (cb.IsChecked == true) _selectedIds.Add(p.Id); else _selectedIds.Remove(p.Id); };
-            leftControl = cb;
+            var cb = new CheckBox { IsChecked = _selectedIds.Contains(prof.Id), VerticalAlignment = VerticalAlignment.Center };
+            cb.IsCheckedChanged += (_, _) => { if (cb.IsChecked == true) _selectedIds.Add(prof.Id); else _selectedIds.Remove(prof.Id); };
+            lead = cb;
         }
 
-        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto") };
-        row.Children.Add(leftControl);
-        Grid.SetColumn(infoStack, 1); row.Children.Add(infoStack);
-        Grid.SetColumn(pingTb, 2); row.Children.Add(pingTb);
-        Grid.SetColumn(menuBtn, 3); row.Children.Add(menuBtn);
+        var titleLine = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
+        if (isLiveConnected)
+            titleLine.Children.Add(new Border { Width = 6, Height = 6, CornerRadius = new CornerRadius(3), Background = P.Success, VerticalAlignment = VerticalAlignment.Center });
+        titleLine.Children.Add(new TextBlock { Text = prof.Name, FontSize = IsCompact ? 12.5 : 13, FontWeight = FontWeight.Medium, Foreground = P.TextPrimary, TextTrimming = TextTrimming.CharacterEllipsis });
+        if (prof.IsFavorite)
+            titleLine.Children.Add(PrismIcons.Make("star", 11, P.Warning, strokeWidth: 2, filled: true));
+
+        var metaText = IsAdv
+            ? $"{prof.Protocol} · {effEng} · {prof.Server}:{prof.Port}" + (prof.Quota.Enabled ? $" · {Formatters.Bytes(prof.Quota.UsedTotalBytes)}/{prof.Quota.LimitValue:0.#}{prof.Quota.Unit}" : "")
+            : $"{prof.Protocol} · {prof.Server}";
+
+        Control info = IsCompact
+            ? titleLine
+            : new StackPanel
+            {
+                Spacing = 1, VerticalAlignment = VerticalAlignment.Center,
+                Children =
+                {
+                    titleLine,
+                    new TextBlock { Text = metaText, FontSize = 11, FontFamily = IsAdv ? P.FontMono : P.FontUi, Foreground = P.TextTertiary, TextTrimming = TextTrimming.CharacterEllipsis }
+                }
+            };
+
+        var pingPill = new Border
+        {
+            Padding = new Thickness(7, 2), CornerRadius = new CornerRadius(5),
+            Background = prof.LastTestFailed ? P.DangerSoft : prof.LastLatencyMs.HasValue ? (prof.LastLatencyMs < 150 ? P.SuccessSoft : prof.LastLatencyMs < 350 ? P.WarningSoft : P.DangerSoft) : P.ControlBg,
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = new TextBlock { Text = pingText, FontSize = 11, FontFamily = P.FontMono, FontWeight = FontWeight.Medium, Foreground = pingBrush }
+        };
+
+        var menuBtn = MakeIconButton("more-v", 15, () => OpenProfileActionsModal(prof), size: 28, radius: 7);
+
+        var rowGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto") };
+        rowGrid.Children.Add(lead);
+        rowGrid.Children.Add(SetCol(new Border { Margin = new Thickness(11, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center, Child = info }, 1));
+        rowGrid.Children.Add(SetCol(pingPill, 2));
+        rowGrid.Children.Add(SetCol(new Border { Margin = new Thickness(6, 0, 0, 0), Child = menuBtn }, 3));
 
         var card = new Border
         {
-            Padding = new Thickness(10, 8),
-            CornerRadius = new CornerRadius(14),
-            Background = isSelected ? BrushOf(IsDark ? "#132238" : "#DBEAFE") : SurfaceBrush,
-            BorderBrush = isSelected ? AccentBrush : BorderGlassBrush,
-            BorderThickness = new Thickness(isSelected ? 1.5 : 1),
+            MinHeight = IsCompact ? 34 : 50,
+            Padding = new Thickness(IsCompact ? 10 : 12, IsCompact ? 4 : 8),
+            CornerRadius = new CornerRadius(8),
+            Background = isSelected ? P.StateSelected : (IsCompact ? Brushes.Transparent : P.SurfaceRaised),
+            BorderBrush = isSelected ? P.StateSelectedBorder : (IsCompact ? Brushes.Transparent : P.BorderSubtle),
+            BorderThickness = new Thickness(1),
             Cursor = new Cursor(StandardCursorType.Hand),
-            Child = row
+            Child = rowGrid
         };
+        card.PointerEntered += (_, _) => { if (!isSelected) card.Background = P.StateHover; };
+        card.PointerExited += (_, _) => { if (!isSelected) card.Background = IsCompact ? Brushes.Transparent : P.SurfaceRaised; };
         card.PointerPressed += (_, e) =>
         {
             if (e.Source == menuBtn) return;
-            _vault.Update(v => v.Preferences.SelectedProfileId = p.Id);
+            _vault.Update(v => v.Preferences.SelectedProfileId = prof.Id);
             PopulateConfigsList();
             UpdateHomeLive(_supervisor.Snapshot);
         };
@@ -842,36 +1411,32 @@ public sealed class MainWindow : Window
     private void OpenManageAllModal()
     {
         var sp = new StackPanel { Spacing = 6 };
-        sp.Children.Add(MakeRowButton(S.PingAll, () => { CloseModal(); StartPingAll(); }, highlight: true));
-        if (_pingAllCts != null) sp.Children.Add(MakeRowButton(S.StopPing, () => { _pingAllCts?.Cancel(); CloseModal(); }, danger: true));
-        sp.Children.Add(MakeRowButton(S.SelectFastest, () =>
+        sp.Children.Add(MakeMenuRow(S.PingAll, "bolt", () => { CloseModal(); StartPingAll(); }, highlight: true));
+        if (_pingAllCts != null) sp.Children.Add(MakeMenuRow(S.StopPing, "x", () => { _pingAllCts?.Cancel(); CloseModal(); }, danger: true));
+        sp.Children.Add(MakeMenuRow(S.SelectFastest, "check-circle", () =>
         {
             var best = _vault.Data.Profiles.Where(p => p.LastLatencyMs.HasValue && !p.LastTestFailed && !p.Quota.IsExhausted).OrderBy(p => p.LastLatencyMs!.Value).FirstOrDefault();
             CloseModal();
             if (best == null) ShowToast("No healthy pinged server found. Run Ping All first.", true);
             else { _vault.Update(v => v.Preferences.SelectedProfileId = best.Id); PopulateConfigsList(); ShowToast($"Selected {best.Name} ({best.LastLatencyMs} ms)"); }
         }));
-        sp.Children.Add(MakeRowButton($"{S.SortByPing} / {S.SortByName}", () =>
+        sp.Children.Add(MakeMenuRow($"Sort: {_sortMode} (cycle)", "sliders", () =>
         {
             _sortMode = _sortMode switch { "recent" => "ping", "ping" => "name", "name" => "proto", _ => "recent" };
             CloseModal(); PopulateConfigsList(); ShowToast($"Sort: {_sortMode}");
         }));
-        sp.Children.Add(MakeRowButton($"Filter: {_filterMode} (All / Healthy / Fav)", () =>
-        {
-            _filterMode = _filterMode switch { "all" => "healthy", "healthy" => "fav", _ => "all" };
-            CloseModal(); PopulateConfigsList();
-        }));
-        sp.Children.Add(MakeRowButton("Multi-Select / Bulk Delete", () => { _multiSelectMode = !_multiSelectMode; _selectedIds.Clear(); CloseModal(); BuildShell(); }));
-        sp.Children.Add(MakeRowButton(S.RefreshSubs, async () => { CloseModal(); await RefreshSubscriptionsAsync(); }));
-        sp.Children.Add(MakeRowButton(S.BackupExport, async () => { CloseModal(); await ExportBackupAsync(); }));
-        sp.Children.Add(MakeRowButton(S.RestoreImport, async () => { CloseModal(); await RestoreBackupAsync(); }));
-        sp.Children.Add(MakeRowButton(S.RemoveDuplicates, () =>
+        sp.Children.Add(MakeMenuRow("Multi-Select / Bulk Delete", "list", () => { _multiSelectMode = !_multiSelectMode; _selectedIds.Clear(); CloseModal(); BuildShell(); }));
+        sp.Children.Add(new Border { Height = 1, Background = P.Divider, Margin = new Thickness(0, 4) });
+        sp.Children.Add(MakeMenuRow(S.RefreshSubs, "refresh", async () => { CloseModal(); await RefreshSubscriptionsAsync(); }));
+        sp.Children.Add(MakeMenuRow(S.BackupExport, "download", async () => { CloseModal(); await ExportBackupAsync(); }));
+        sp.Children.Add(MakeMenuRow(S.RestoreImport, "upload", async () => { CloseModal(); await RestoreBackupAsync(); }));
+        sp.Children.Add(MakeMenuRow(S.RemoveDuplicates, "trash", () =>
         {
             var dups = ConfigParser.FindDuplicates(_vault.Data.Profiles);
             if (dups.Count == 0) { CloseModal(); ShowToast("No duplicate configs found."); return; }
-            var body = new StackPanel { Spacing = 8 };
-            body.Children.Add(new TextBlock { Text = $"Found {dups.Count} duplicate config(s):", Foreground = FgBrush });
-            body.Children.Add(new TextBlock { Text = string.Join("\n", dups.Take(8).Select(d => $"• {d.Name} ({d.Protocol})")), Foreground = MutedBrush, FontSize = 11.5 });
+            var body = new StackPanel { Spacing = 10 };
+            body.Children.Add(new TextBlock { Text = $"Found {dups.Count} duplicate config(s):", Foreground = P.TextPrimary });
+            body.Children.Add(new TextBlock { Text = string.Join("\n", dups.Take(8).Select(d => $"• {d.Name} ({d.Protocol})")), Foreground = P.TextSecondary, FontSize = 12, FontFamily = P.FontMono });
             body.Children.Add(MakeDangerButton("Confirm Delete Duplicates", () =>
             {
                 var ids = dups.Select(x => x.Id).ToHashSet();
@@ -907,7 +1472,7 @@ public sealed class MainWindow : Window
                 });
                 Dispatcher.UIThread.Post(() =>
                 {
-                    _pingAllStatus = $"Ping All: {done}/{total}...";
+                    _pingAllStatus = $"Testing servers: {done}/{total}...";
                     if (_pingProgressText != null) { _pingProgressText.Text = _pingAllStatus; _pingProgressText.IsVisible = true; }
                     PopulateConfigsList();
                 });
@@ -931,17 +1496,18 @@ public sealed class MainWindow : Window
             var captured = fam;
             var btn = new Button
             {
-                Width = 228, Margin = new Thickness(4), Padding = new Thickness(10, 9),
-                CornerRadius = new CornerRadius(14),
-                Background = SurfaceAltBrush, BorderBrush = BorderGlassBrush, BorderThickness = new Thickness(1),
+                Width = 240, Margin = new Thickness(3), Padding = new Thickness(10, 9),
+                CornerRadius = new CornerRadius(10),
+                Background = P.ControlBg, BorderBrush = P.BorderSubtle, BorderThickness = new Thickness(1),
                 HorizontalContentAlignment = HorizontalAlignment.Left,
+                Cursor = new Cursor(StandardCursorType.Hand),
                 Content = new StackPanel
                 {
-                    Orientation = Orientation.Horizontal, Spacing = 9,
+                    Orientation = Orientation.Horizontal, Spacing = 10,
                     Children =
                     {
-                        new Border { Width = 28, Height = 28, CornerRadius = new CornerRadius(8), Background = BrushOf(fam.ColorHex), Child = new TextBlock { Text = fam.ShortCode, FontSize = 10.5, FontWeight = FontWeight.Bold, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } },
-                        new TextBlock { Text = S.IsRtl ? fam.NameFa : fam.NameEn, FontSize = 12, FontWeight = FontWeight.SemiBold, Foreground = FgBrush, VerticalAlignment = VerticalAlignment.Center }
+                        MakeProtocolTile(fam.ColorHex, fam.ShortCode, 28),
+                        new TextBlock { Text = S.IsRtl ? fam.NameFa : fam.NameEn, FontSize = 12.5, FontWeight = FontWeight.Medium, Foreground = P.TextPrimary, VerticalAlignment = VerticalAlignment.Center }
                     }
                 }
             };
@@ -953,17 +1519,17 @@ public sealed class MainWindow : Window
 
     private void OpenImportMethodsModal(FamilyDescriptor fam)
     {
-        var sp = new StackPanel { Spacing = 8 };
+        var sp = new StackPanel { Spacing = 7 };
         var note = S.IsRtl ? fam.NoteFa : fam.NoteEn;
         if (!string.IsNullOrEmpty(note))
         {
             sp.Children.Add(new Border
             {
-                Background = BrushOf(fam.IsLegacyWarning ? "#3A1C1C" : "#182334"),
-                BorderBrush = fam.IsLegacyWarning ? RedBrush : BorderGlassBrush,
+                Background = fam.IsLegacyWarning ? P.DangerSoft : P.InfoSoft,
+                BorderBrush = fam.IsLegacyWarning ? P.Danger : P.BorderDefault,
                 BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(12), Padding = new Thickness(10, 8),
-                Child = new TextBlock { Text = note, FontSize = 11.5, Foreground = FgBrush, TextWrapping = TextWrapping.Wrap }
+                CornerRadius = new CornerRadius(10), Padding = new Thickness(12, 9),
+                Child = new TextBlock { Text = note, FontSize = 11.5, Foreground = P.TextPrimary, TextWrapping = TextWrapping.Wrap }
             });
         }
 
@@ -972,16 +1538,16 @@ public sealed class MainWindow : Window
             switch (method)
             {
                 case "CLIPBOARD":
-                    sp.Children.Add(MakeRowButton($"1. {S.ImportClipboard}", async () =>
+                    sp.Children.Add(MakeMenuRow(S.ImportClipboard, "clipboard", async () =>
                     {
                         var text = await (Clipboard?.GetTextAsync() ?? Task.FromResult<string?>(null));
                         if (string.IsNullOrWhiteSpace(text)) { ShowToast("Clipboard is empty.", true); return; }
-                        CloseModal(); // ALWAYS close BEFORE HandleBatchImport so incomplete credential prompt survives!
+                        CloseModal();
                         HandleBatchImport(text);
                     }, highlight: true));
                     break;
                 case "QR":
-                    sp.Children.Add(MakeRowButton($"2. {S.ImportQrImage}", async () =>
+                    sp.Children.Add(MakeMenuRow(S.ImportQrImage, "qr", async () =>
                     {
                         var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = S.ImportQrImage, AllowMultiple = false });
                         if (files.Count == 0) return;
@@ -990,23 +1556,23 @@ public sealed class MainWindow : Window
                         CloseModal();
                         HandleBatchImport(decoded);
                     }));
-                    sp.Children.Add(MakeRowButton(S.ImportQr, () => OpenPasteImportModal(S.ImportQr)));
+                    sp.Children.Add(MakeMenuRow(S.ImportQr, "edit", () => OpenPasteImportModal(S.ImportQr)));
                     break;
                 case "FILE":
-                    sp.Children.Add(MakeRowButton($"3. {S.ImportFile}", async () =>
+                    sp.Children.Add(MakeMenuRow(S.ImportFile, "file", async () =>
                     {
                         var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = S.ImportFile, AllowMultiple = false });
                         if (files.Count == 0) return;
                         var content = await File.ReadAllTextAsync(files[0].Path.LocalPath);
-                        CloseModal(); // ALWAYS close BEFORE HandleBatchImport!
+                        CloseModal();
                         HandleBatchImport(content);
                     }));
                     break;
                 case "SUBSCRIPTION":
-                    sp.Children.Add(MakeRowButton($"4. {S.ImportSubscription}", OpenSubscriptionModal));
+                    sp.Children.Add(MakeMenuRow(S.ImportSubscription, "link", OpenSubscriptionModal));
                     break;
                 case "MANUAL":
-                    sp.Children.Add(MakeRowButton($"5. {S.AddManual}", () =>
+                    sp.Children.Add(MakeMenuRow(S.AddManual, "sliders", () =>
                     {
                         var draft = ProtocolSpecs.CreateManualDraft(fam.Protocols[0], $"{fam.NameEn} New");
                         OpenEditProfileModal(draft, isNew: true, startAdvanced: true, familyProtocols: fam.Protocols);
@@ -1019,21 +1585,26 @@ public sealed class MainWindow : Window
 
     private void OpenPasteImportModal(string title)
     {
-        var box = new TextBox { AcceptsReturn = true, Height = 130, Watermark = "Paste URI, Base64, JSON, .ovpn, or WireGuard .conf...", Background = SurfaceAltBrush };
-        ShowModal(title, new StackPanel { Spacing = 10, Children = { box, MakeAccentButton(S.Save, () => { CloseModal(); HandleBatchImport(box.Text ?? ""); }) } });
+        var box = new TextBox
+        {
+            AcceptsReturn = true, Height = 136, Watermark = "Paste URI, Base64, JSON, .ovpn, or WireGuard .conf...",
+            Background = P.InputBg, Foreground = P.TextPrimary, BorderBrush = P.InputBorder,
+            FontFamily = P.FontMono, FontSize = 12, CornerRadius = new CornerRadius(8)
+        };
+        ShowModal(title, new StackPanel { Spacing = 12, Children = { box, MakePrimaryButton(S.Save, "check", () => { CloseModal(); HandleBatchImport(box.Text ?? ""); }) } });
     }
 
     private void OpenSubscriptionModal()
     {
-        var nameBox = new TextBox { Text = "Subscription", Watermark = "Subscription name" };
-        var urlBox = new TextBox { Watermark = "https://..." };
+        var nameBox = new TextBox { Text = "Subscription", Watermark = "Subscription name", Background = P.InputBg, Foreground = P.TextPrimary, BorderBrush = P.InputBorder, CornerRadius = new CornerRadius(8) };
+        var urlBox = new TextBox { Watermark = "https://...", Background = P.InputBg, Foreground = P.TextPrimary, BorderBrush = P.InputBorder, FontFamily = P.FontMono, CornerRadius = new CornerRadius(8) };
         ShowModal(S.ImportSubscription, new StackPanel
         {
             Spacing = 10,
             Children =
             {
                 nameBox, urlBox,
-                MakeAccentButton(S.Save, async () =>
+                MakePrimaryButton(S.Save, "check", async () =>
                 {
                     try
                     {
@@ -1088,7 +1659,7 @@ public sealed class MainWindow : Window
             return added;
         }
         var reasonHint = report.Items.FirstOrDefault(x => x.Status is "INVALID" or "INCOMPATIBLE")?.Reason;
-        ShowToast($"Imported: {added} · Dup: {report.Duplicates} · Invalid/Unsupported: {report.Invalid + report.Incompatible}" + (reasonHint != null ? $" ({reasonHint})" : ""), added == 0 && (report.Invalid + report.Incompatible > 0));
+        ShowToast($"Imported: {added} · Dup: {report.Duplicates} · Invalid: {report.Invalid + report.Incompatible}" + (reasonHint != null ? $" ({reasonHint})" : ""), added == 0 && (report.Invalid + report.Incompatible > 0));
         return added;
     }
 
@@ -1107,62 +1678,67 @@ public sealed class MainWindow : Window
         OpenEditProfileModal(next.Profile!, isNew: true, startAdvanced: false, missingBanner: banner, onCompleted: () => PromptNextIncomplete(queue, added + 1, report));
     }
 
-    private void OpenProfileActionsModal(VpnProfile p)
+    private void OpenProfileActionsModal(VpnProfile prof)
     {
-        var active = _supervisor.Snapshot.ActiveProfileId == p.Id && _supervisor.Snapshot.Phase == ConnectionPhase.Connected;
-        var fam = ProtocolCatalog.ForProtocol(p.Protocol);
-        var sp = new StackPanel { Spacing = 6 };
-        sp.Children.Add(MakeRowButton(active ? S.Disconnect : S.Connect, async () =>
+        var active = _supervisor.Snapshot.ActiveProfileId == prof.Id && _supervisor.Snapshot.Phase == ConnectionPhase.Connected;
+        var fam = ProtocolCatalog.ForProtocol(prof.Protocol);
+        var sp = new StackPanel { Spacing = 5 };
+        sp.Children.Add(MakeMenuRow(active ? S.Disconnect : S.Connect, "power", async () =>
         {
             CloseModal();
             if (active) await _supervisor.DisconnectAsync();
-            else { _vault.Update(v => v.Preferences.SelectedProfileId = p.Id); await _supervisor.ConnectAsync(p.Id); }
+            else { _vault.Update(v => v.Preferences.SelectedProfileId = prof.Id); await _supervisor.ConnectAsync(prof.Id); }
         }, highlight: true));
-        sp.Children.Add(MakeRowButton(S.EditConfig, () => OpenEditProfileModal(p.Clone(), isNew: false, startAdvanced: false, familyProtocols: fam.Protocols)));
-        sp.Children.Add(MakeRowButton(S.Ping, async () =>
+        sp.Children.Add(MakeMenuRow(S.EditConfig, "edit", () => OpenEditProfileModal(prof.Clone(), isNew: false, startAdvanced: false, familyProtocols: fam.Protocols)));
+        sp.Children.Add(MakeMenuRow(S.Ping, "bolt", async () =>
         {
             CloseModal();
-            var res = await _ping.ProbeTcpAsync(p);
+            var res = await _ping.ProbeTcpAsync(prof);
             _vault.Update(v =>
             {
-                var t = v.Profiles.FirstOrDefault(x => x.Id == p.Id);
+                var t = v.Profiles.FirstOrDefault(x => x.Id == prof.Id);
                 if (t == null) return;
                 t.LastLatencyMs = res.Ok ? res.LatencyMs : null; t.LastTestFailed = !res.Ok; t.LastProbeType = res.ProbeType; t.LastTestDetail = res.Detail; t.LastTestedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             });
             PopulateConfigsList();
-            ShowToast($"{p.Name}: {res.Detail}", !res.Ok);
+            ShowToast($"{prof.Name}: {res.Detail}", !res.Ok);
         }));
         if (active)
-            sp.Children.Add(MakeRowButton(S.TunnelHealth, async () => { CloseModal(); var r = await _ping.ProbeActiveTunnelAsync(_supervisor, p.Id); ShowToast(r.Detail, !r.Ok); }));
-        sp.Children.Add(MakeRowButton(S.Favorite, () => { _vault.Update(v => { var t = v.Profiles.FirstOrDefault(x => x.Id == p.Id); if (t != null) t.IsFavorite = !t.IsFavorite; }); PopulateConfigsList(); CloseModal(); }));
-        sp.Children.Add(MakeRowButton(S.Duplicate, () => { var cp = p.Clone(); cp.Id = Guid.NewGuid().ToString("N")[..16]; cp.Name += " (Copy)"; _vault.Update(v => v.Profiles.Add(cp)); PopulateConfigsList(); CloseModal(); }));
-        sp.Children.Add(MakeRowButton(S.ShareLink, async () => { if (Clipboard != null) await Clipboard.SetTextAsync(ConfigParser.ExportShareLink(p)); CloseModal(); ShowToast("Share link copied."); }));
-        sp.Children.Add(MakeRowButton(S.ShareQr, () => OpenQrShareModal(p)));
-        if (p.Protocol is ProtocolId.L2TP_IPSEC or ProtocolId.IKEV2)
-            sp.Children.Add(MakeRowButton(S.ExportMobileConfig, async () => { CloseModal(); await ExportMobileConfigAsync(p); }));
-        sp.Children.Add(MakeRowButton(S.Info, () => ShowModal(p.Name, new TextBlock { Text = $"Protocol: {p.Protocol}\nEngine: {ProtocolCatalog.ResolveEffectiveEngine(p)}\nServer: {p.Server}:{p.Port}\nSource: {p.SourceFormat}\nQuota: {Formatters.Bytes(p.Quota.UsedTotalBytes)} / {(p.Quota.Enabled ? p.Quota.LimitValue + " " + p.Quota.Unit : "Unlimited")}\nLast Test: {p.LastTestDetail}", Foreground = FgBrush, TextWrapping = TextWrapping.Wrap })));
-        sp.Children.Add(MakeRowButton(S.Delete, async () =>
+            sp.Children.Add(MakeMenuRow(S.TunnelHealth, "activity", async () => { CloseModal(); var r = await _ping.ProbeActiveTunnelAsync(_supervisor, prof.Id); ShowToast(r.Detail, !r.Ok); }));
+        sp.Children.Add(MakeMenuRow(S.Favorite, "star", () => { _vault.Update(v => { var t = v.Profiles.FirstOrDefault(x => x.Id == prof.Id); if (t != null) t.IsFavorite = !t.IsFavorite; }); PopulateConfigsList(); CloseModal(); }));
+        sp.Children.Add(MakeMenuRow(S.Duplicate, "copy", () => { var cp = prof.Clone(); cp.Id = Guid.NewGuid().ToString("N")[..16]; cp.Name += " (Copy)"; _vault.Update(v => v.Profiles.Add(cp)); PopulateConfigsList(); CloseModal(); }));
+        sp.Children.Add(MakeMenuRow(S.ShareLink, "link", async () => { if (Clipboard != null) await Clipboard.SetTextAsync(ConfigParser.ExportShareLink(prof)); CloseModal(); ShowToast("Share link copied."); }));
+        sp.Children.Add(MakeMenuRow(S.ShareQr, "qr", () => OpenQrShareModal(prof)));
+        if (prof.Protocol is ProtocolId.L2TP_IPSEC or ProtocolId.IKEV2)
+            sp.Children.Add(MakeMenuRow(S.ExportMobileConfig, "file", async () => { CloseModal(); await ExportMobileConfigAsync(prof); }));
+        sp.Children.Add(MakeMenuRow(S.Info, "info", () => ShowModal(prof.Name, new TextBlock
         {
-            if (_supervisor.Snapshot.ActiveProfileId == p.Id) await _supervisor.DisconnectAsync();
-            _vault.Update(v => v.Profiles.RemoveAll(x => x.Id == p.Id));
+            Text = $"Protocol: {prof.Protocol}\nEngine: {ProtocolCatalog.ResolveEffectiveEngine(prof)}\nServer: {prof.Server}:{prof.Port}\nSource: {prof.SourceFormat}\nQuota: {Formatters.Bytes(prof.Quota.UsedTotalBytes)} / {(prof.Quota.Enabled ? prof.Quota.LimitValue + " " + prof.Quota.Unit : "Unlimited")}\nLast Test: {prof.LastTestDetail}",
+            Foreground = P.TextPrimary, FontFamily = P.FontMono, FontSize = 12, TextWrapping = TextWrapping.Wrap
+        })));
+        sp.Children.Add(new Border { Height = 1, Background = P.Divider, Margin = new Thickness(0, 4) });
+        sp.Children.Add(MakeMenuRow(S.Delete, "trash", async () =>
+        {
+            if (_supervisor.Snapshot.ActiveProfileId == prof.Id) await _supervisor.DisconnectAsync();
+            _vault.Update(v => v.Profiles.RemoveAll(x => x.Id == prof.Id));
             CloseModal(); BuildShell();
         }, danger: true));
-        ShowModal(p.Name, sp);
+        ShowModal(prof.Name, sp);
     }
 
-    private void OpenQrShareModal(VpnProfile p)
+    private void OpenQrShareModal(VpnProfile prof)
     {
-        var link = ConfigParser.ExportShareLink(p);
+        var link = ConfigParser.ExportShareLink(prof);
         var png = QrCodeCodec.EncodeToPng(link, 300);
         using var ms = new MemoryStream(png);
         var bmp = new Bitmap(ms);
-        ShowModal($"QR · {p.Name}", new StackPanel
+        ShowModal($"QR · {prof.Name}", new StackPanel
         {
-            Spacing = 10, HorizontalAlignment = HorizontalAlignment.Center,
+            Spacing = 12, HorizontalAlignment = HorizontalAlignment.Center,
             Children =
             {
-                new Border { Background = Brushes.White, Padding = new Thickness(10), CornerRadius = new CornerRadius(14), Child = new Image { Source = bmp, Width = 260, Height = 260 } },
-                new TextBlock { Text = "Scan with Iran VPN mobile or compatible client.", FontSize = 11.5, Foreground = MutedBrush, HorizontalAlignment = HorizontalAlignment.Center }
+                new Border { Background = Brushes.White, Padding = new Thickness(12), CornerRadius = new CornerRadius(12), Child = new Image { Source = bmp, Width = 248, Height = 248 } },
+                new TextBlock { Text = S.IsRtl ? "با نسخه موبایل Iran VPN اسکن کنید." : "Scan with Iran VPN mobile or compatible client.", FontSize = 12, Foreground = P.TextSecondary, HorizontalAlignment = HorizontalAlignment.Center }
             }
         });
     }
@@ -1171,28 +1747,35 @@ public sealed class MainWindow : Window
     {
         var original = draft.Clone();
         var advanced = startAdvanced;
-        var container = new StackPanel { Spacing = 8 };
+        var container = new StackPanel { Spacing = 10 };
 
         if (!string.IsNullOrWhiteSpace(missingBanner))
         {
             container.Children.Add(new Border
             {
-                Background = BrushOf("#382B0E"), BorderBrush = AmberBrush, BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(12), Padding = new Thickness(10, 8),
-                Child = new TextBlock { Text = missingBanner, FontSize = 11.5, Foreground = BrushOf("#FFE29A"), TextWrapping = TextWrapping.Wrap }
+                Background = P.WarningSoft, BorderBrush = P.Warning, BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(10), Padding = new Thickness(12, 9),
+                Child = new TextBlock { Text = missingBanner, FontSize = 12, Foreground = P.TextPrimary, TextWrapping = TextWrapping.Wrap }
             });
         }
 
         var variantRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
         if (familyProtocols != null && familyProtocols.Length > 1) container.Children.Add(variantRow);
 
-        var advSwitch = new ToggleSwitch { IsChecked = advanced, OnContent = "ON", OffContent = "OFF" };
+        var fields = new StackPanel { Spacing = 8 };
+        var advSwitch = MakePrismSwitch(advanced, val => { advanced = val; RebuildFields(); });
         var advRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
-        advRow.Children.Add(new TextBlock { Text = S.AdvancedMode, FontSize = 13, FontWeight = FontWeight.SemiBold, Foreground = FgBrush, VerticalAlignment = VerticalAlignment.Center });
-        Grid.SetColumn(advSwitch, 1); advRow.Children.Add(advSwitch);
-        container.Children.Add(MakeCard(advRow, padding: new Thickness(12, 6)));
-
-        var fields = new StackPanel { Spacing = 7 };
+        advRow.Children.Add(new StackPanel
+        {
+            Spacing = 1, VerticalAlignment = VerticalAlignment.Center,
+            Children =
+            {
+                new TextBlock { Text = S.AdvancedMode, FontSize = 13, FontWeight = FontWeight.SemiBold, Foreground = P.TextPrimary },
+                new TextBlock { Text = S.IsRtl ? "پورت، TLS، SNI، DNS، MTU و محدودیت حجم" : "Port, TLS, SNI, DNS, MTU & data quota", FontSize = 11, Foreground = P.TextTertiary }
+            }
+        });
+        advRow.Children.Add(SetCol(advSwitch, 1));
+        container.Children.Add(MakeRaisedCard(advRow, padding: new Thickness(12, 8), radius: 10));
         container.Children.Add(fields);
 
         void RebuildVariants()
@@ -1220,7 +1803,7 @@ public sealed class MainWindow : Window
             var pr = draft.Protocol;
 
             fields.Children.Add(LabeledInput(S.IsRtl ? "نام نمایشی" : "Display Name", draft.Name, v => draft.Name = v));
-            fields.Children.Add(LabeledInput((S.IsRtl ? "آدرس سرور" : "Server Host / IP") + " *", draft.Server, v => draft.Server = v));
+            fields.Children.Add(LabeledInput((S.IsRtl ? "آدرس سرور" : "Server Host / IP") + " *", draft.Server, v => draft.Server = v, mono: true));
 
             if (ProtocolSpecs.UsesUsernamePassword(pr))
             {
@@ -1228,25 +1811,29 @@ public sealed class MainWindow : Window
                 fields.Children.Add(LabeledInput((S.IsRtl ? "نام کاربری" : "Username") + (req || pr == ProtocolId.SSH ? " *" : " (opt)"), draft.Username, v => draft.Username = v));
                 fields.Children.Add(LabeledInput((S.IsRtl ? "رمز عبور" : "Password") + (req ? " *" : " (opt)"), draft.Password, v => draft.Password = v, isPass: true));
             }
-            if (pr == ProtocolId.L2TP_IPSEC) fields.Children.Add(LabeledInput("IPsec PSK *", draft.PresharedKey, v => draft.PresharedKey = v, isPass: true));
-            if (pr is ProtocolId.VLESS or ProtocolId.VMESS or ProtocolId.TUIC) fields.Children.Add(LabeledInput("UUID *", draft.Uuid, v => draft.Uuid = v));
-            if (pr is ProtocolId.TROJAN or ProtocolId.SHADOWSOCKS or ProtocolId.SSR or ProtocolId.HYSTERIA2 or ProtocolId.TUIC) fields.Children.Add(LabeledInput("Password *", draft.Password, v => draft.Password = v, isPass: true));
-            if (pr == ProtocolId.HYSTERIA) fields.Children.Add(LabeledInput("Auth String *", string.IsNullOrEmpty(draft.AuthStr) ? draft.Password : draft.AuthStr, v => { draft.AuthStr = v; draft.Password = v; }, isPass: true));
-            if (pr is ProtocolId.SHADOWSOCKS or ProtocolId.SSR) fields.Children.Add(LabeledInput("Cipher / Method *", string.IsNullOrEmpty(draft.Method) ? "aes-256-gcm" : draft.Method, v => draft.Method = v));
+            if (pr == ProtocolId.L2TP_IPSEC) fields.Children.Add(LabeledInput("IPsec PSK *", draft.PresharedKey, v => draft.PresharedKey = v, isPass: true, mono: true));
+            if (pr is ProtocolId.VLESS or ProtocolId.VMESS or ProtocolId.TUIC) fields.Children.Add(LabeledInput("UUID *", draft.Uuid, v => draft.Uuid = v, mono: true));
+            if (pr is ProtocolId.TROJAN or ProtocolId.SHADOWSOCKS or ProtocolId.SSR or ProtocolId.HYSTERIA2 or ProtocolId.TUIC) fields.Children.Add(LabeledInput("Password *", draft.Password, v => draft.Password = v, isPass: true, mono: true));
+            if (pr == ProtocolId.HYSTERIA) fields.Children.Add(LabeledInput("Auth String *", string.IsNullOrEmpty(draft.AuthStr) ? draft.Password : draft.AuthStr, v => { draft.AuthStr = v; draft.Password = v; }, isPass: true, mono: true));
+            if (pr is ProtocolId.SHADOWSOCKS or ProtocolId.SSR) fields.Children.Add(LabeledInput("Cipher / Method *", string.IsNullOrEmpty(draft.Method) ? "aes-256-gcm" : draft.Method, v => draft.Method = v, mono: true));
             if (pr == ProtocolId.WIREGUARD)
             {
-                fields.Children.Add(LabeledInput("Private Key *", draft.PrivateKey, v => draft.PrivateKey = v, isPass: true));
-                fields.Children.Add(LabeledInput("Peer Public Key *", draft.PublicKey, v => draft.PublicKey = v));
+                fields.Children.Add(LabeledInput("Private Key *", draft.PrivateKey, v => draft.PrivateKey = v, isPass: true, mono: true));
+                fields.Children.Add(LabeledInput("Peer Public Key *", draft.PublicKey, v => draft.PublicKey = v, mono: true));
             }
-            if (pr == ProtocolId.MTPROTO) fields.Children.Add(LabeledInput("MTProto Secret *", draft.Secret, v => draft.Secret = v));
+            if (pr == ProtocolId.MTPROTO) fields.Children.Add(LabeledInput("MTProto Secret *", draft.Secret, v => draft.Secret = v, mono: true));
 
             if (!advanced)
             {
-                fields.Children.Add(MakeCard(new TextBlock { Text = ProtocolSpecs.DefaultsSummary(draft, S.IsRtl), FontSize = 11, Foreground = MutedBrush, TextWrapping = TextWrapping.Wrap }, padding: new Thickness(10, 7)));
+                fields.Children.Add(new Border
+                {
+                    Padding = new Thickness(11, 8), CornerRadius = new CornerRadius(8),
+                    Background = P.ControlBg, BorderBrush = P.BorderSubtle, BorderThickness = new Thickness(1),
+                    Child = new TextBlock { Text = ProtocolSpecs.DefaultsSummary(draft, S.IsRtl), FontSize = 11.5, Foreground = P.TextTertiary, TextWrapping = TextWrapping.Wrap }
+                });
                 return;
             }
 
-            // Engine selector (Auto / sing-box / Xray / OpenVPN Native / OpenConnect Native)
             var engines = ProtocolCatalog.AvailableEnginesFor(pr);
             if (engines.Length > 1)
             {
@@ -1256,68 +1843,68 @@ public sealed class MainWindow : Window
                     var cap = ek;
                     engRow.Children.Add(MakeChip(ek, draft.PreferredEngine == ek, () => { draft.PreferredEngine = cap; RebuildFields(); }));
                 }
-                fields.Children.Add(new StackPanel { Spacing = 4, Children = { new TextBlock { Text = S.Engine, FontSize = 11, Foreground = MutedBrush }, engRow } });
+                fields.Children.Add(new StackPanel { Spacing = 4, Children = { new TextBlock { Text = S.Engine, FontSize = 11.5, Foreground = P.TextSecondary }, engRow } });
             }
 
-            fields.Children.Add(LabeledInput("Port", draft.Port.ToString(), v => { if (int.TryParse(v, out var pt)) draft.Port = pt; }));
+            fields.Children.Add(LabeledInput("Port", draft.Port.ToString(), v => { if (int.TryParse(v, out var pt)) draft.Port = pt; }, mono: true));
             if (pr is ProtocolId.OPENVPN or ProtocolId.VLESS or ProtocolId.VMESS or ProtocolId.TROJAN)
-                fields.Children.Add(LabeledInput("Transport (tcp/udp/ws/grpc/httpupgrade/xhttp)", draft.Transport, v => draft.Transport = v));
+                fields.Children.Add(LabeledInput("Transport (tcp/udp/ws/grpc/httpupgrade/xhttp)", draft.Transport, v => draft.Transport = v, mono: true));
             if (pr == ProtocolId.OPENCONNECT)
             {
-                fields.Children.Add(LabeledInput("Flavor (anyconnect/gp/fortinet/f5/pulse/nc)", draft.OpenConnectFlavor, v => draft.OpenConnectFlavor = v));
+                fields.Children.Add(LabeledInput("Flavor (anyconnect/gp/fortinet/f5/pulse/nc)", draft.OpenConnectFlavor, v => draft.OpenConnectFlavor = v, mono: true));
                 fields.Children.Add(LabeledInput("Auth Group (optional)", draft.AuthGroup, v => draft.AuthGroup = v));
-                fields.Children.Add(LabeledInput("Session Cookie (optional)", draft.Cookie, v => draft.Cookie = v, isPass: true));
+                fields.Children.Add(LabeledInput("Session Cookie (optional)", draft.Cookie, v => draft.Cookie = v, isPass: true, mono: true));
             }
             if (pr == ProtocolId.VLESS)
             {
-                fields.Children.Add(LabeledInput("Flow (xtls-rprx-vision)", draft.Flow, v => draft.Flow = v));
-                fields.Children.Add(LabeledInput("REALITY Public Key (pbk)", draft.PublicKey, v => draft.PublicKey = v));
-                fields.Children.Add(LabeledInput("REALITY Short ID (sid)", draft.ShortId, v => draft.ShortId = v));
+                fields.Children.Add(LabeledInput("Flow (xtls-rprx-vision)", draft.Flow, v => draft.Flow = v, mono: true));
+                fields.Children.Add(LabeledInput("REALITY Public Key (pbk)", draft.PublicKey, v => draft.PublicKey = v, mono: true));
+                fields.Children.Add(LabeledInput("REALITY Short ID (sid)", draft.ShortId, v => draft.ShortId = v, mono: true));
             }
             if (pr is ProtocolId.VLESS or ProtocolId.VMESS or ProtocolId.TROJAN or ProtocolId.HYSTERIA or ProtocolId.HYSTERIA2 or ProtocolId.TUIC or ProtocolId.HTTP_PROXY)
             {
-                fields.Children.Add(MakeToggle("TLS", draft.Tls, v => draft.Tls = v));
-                fields.Children.Add(LabeledInput("SNI", draft.Sni, v => draft.Sni = v));
-                fields.Children.Add(LabeledInput("Host", draft.Host, v => draft.Host = v));
-                fields.Children.Add(LabeledInput("Path / ServiceName", draft.Path, v => draft.Path = v));
-                fields.Children.Add(LabeledInput("Fingerprint (chrome/firefox)", draft.Fingerprint, v => draft.Fingerprint = v));
-                fields.Children.Add(MakeToggle("Allow Insecure TLS (not recommended)", draft.AllowInsecure, v => draft.AllowInsecure = v));
+                fields.Children.Add(MakeToggleRow("TLS", draft.Tls, v => draft.Tls = v));
+                fields.Children.Add(LabeledInput("SNI", draft.Sni, v => draft.Sni = v, mono: true));
+                fields.Children.Add(LabeledInput("Host", draft.Host, v => draft.Host = v, mono: true));
+                fields.Children.Add(LabeledInput("Path / ServiceName", draft.Path, v => draft.Path = v, mono: true));
+                fields.Children.Add(LabeledInput("Fingerprint (chrome/firefox)", draft.Fingerprint, v => draft.Fingerprint = v, mono: true));
+                fields.Children.Add(MakeToggleRow("Allow Insecure TLS (not recommended)", draft.AllowInsecure, v => draft.AllowInsecure = v));
             }
             if (pr == ProtocolId.WIREGUARD)
             {
-                fields.Children.Add(LabeledInput("Preshared Key (optional)", draft.PresharedKey, v => draft.PresharedKey = v, isPass: true));
-                fields.Children.Add(LabeledInput("Address CIDR", draft.Address, v => draft.Address = v));
+                fields.Children.Add(LabeledInput("Preshared Key (optional)", draft.PresharedKey, v => draft.PresharedKey = v, isPass: true, mono: true));
+                fields.Children.Add(LabeledInput("Address CIDR", draft.Address, v => draft.Address = v, mono: true));
             }
-            if (pr == ProtocolId.SSH) fields.Children.Add(LabeledInput("SSH Private Key (PEM optional)", draft.PrivateKey, v => draft.PrivateKey = v, multiline: true));
+            if (pr == ProtocolId.SSH) fields.Children.Add(LabeledInput("SSH Private Key (PEM optional)", draft.PrivateKey, v => draft.PrivateKey = v, multiline: true, mono: true));
             if (pr is ProtocolId.OPENVPN or ProtocolId.WIREGUARD or ProtocolId.IKEV2 or ProtocolId.OPENCONNECT)
-                fields.Children.Add(LabeledInput("Raw Config / CA PEM", draft.RawConfig, v => draft.RawConfig = v, multiline: true));
+                fields.Children.Add(LabeledInput("Raw Config / CA PEM", draft.RawConfig, v => draft.RawConfig = v, multiline: true, mono: true));
             if (pr != ProtocolId.MTPROTO)
             {
-                fields.Children.Add(LabeledInput("DNS (optional)", draft.Dns, v => draft.Dns = v));
-                fields.Children.Add(LabeledInput("MTU", draft.Mtu.ToString(), v => { if (int.TryParse(v, out var m)) draft.Mtu = m; }));
+                fields.Children.Add(LabeledInput("DNS (optional)", draft.Dns, v => draft.Dns = v, mono: true));
+                fields.Children.Add(LabeledInput("MTU", draft.Mtu.ToString(), v => { if (int.TryParse(v, out var m)) draft.Mtu = m; }, mono: true));
             }
 
             // Data Usage Limit card
-            var qPanel = new StackPanel { Spacing = 6 };
-            qPanel.Children.Add(new TextBlock { Text = S.DataQuotaTitle, FontSize = 13, FontWeight = FontWeight.Bold, Foreground = FgBrush });
-            qPanel.Children.Add(MakeToggle(S.QuotaEnabled, draft.Quota.Enabled, v => draft.Quota.Enabled = v));
-            qPanel.Children.Add(LabeledInput("Limit (e.g. 50)", draft.Quota.LimitValue.ToString("0.#"), v => { if (double.TryParse(v, out var lv)) draft.Quota.LimitValue = lv; }));
+            var qPanel = new StackPanel { Spacing = 7 };
+            qPanel.Children.Add(new TextBlock { Text = S.DataQuotaTitle, FontSize = 13, FontWeight = FontWeight.SemiBold, Foreground = P.TextPrimary });
+            qPanel.Children.Add(MakeToggleRow(S.QuotaEnabled, draft.Quota.Enabled, v => draft.Quota.Enabled = v));
+            qPanel.Children.Add(LabeledInput("Limit (e.g. 50)", draft.Quota.LimitValue.ToString("0.#"), v => { if (double.TryParse(v, out var lv)) draft.Quota.LimitValue = lv; }, mono: true));
             var units = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
             units.Children.Add(MakeChip("GB", draft.Quota.Unit == "GB", () => { draft.Quota.Unit = "GB"; RebuildFields(); }));
             units.Children.Add(MakeChip("GiB", draft.Quota.Unit == "GiB", () => { draft.Quota.Unit = "GiB"; RebuildFields(); }));
             qPanel.Children.Add(units);
-            qPanel.Children.Add(new TextBlock { Text = $"Local: ↓ {Formatters.Bytes(draft.Quota.UsedRxBytes)} · ↑ {Formatters.Bytes(draft.Quota.UsedTxBytes)} · Remaining: {Formatters.Bytes(Math.Max(0, draft.Quota.LimitBytes - draft.Quota.UsedTotalBytes))}", FontSize = 11, Foreground = MutedBrush });
+            qPanel.Children.Add(new TextBlock { Text = $"Local: ↓ {Formatters.Bytes(draft.Quota.UsedRxBytes)} · ↑ {Formatters.Bytes(draft.Quota.UsedTxBytes)} · Remaining: {Formatters.Bytes(Math.Max(0, draft.Quota.LimitBytes - draft.Quota.UsedTotalBytes))}", FontSize = 11, FontFamily = P.FontMono, Foreground = P.TextTertiary });
             if (draft.Quota.ServerQuotaTotalBytes.HasValue)
-                qPanel.Children.Add(new TextBlock { Text = $"Server Quota: {Formatters.Bytes(draft.Quota.ServerQuotaUsedBytes ?? 0)} / {Formatters.Bytes(draft.Quota.ServerQuotaTotalBytes.Value)}", FontSize = 11, Foreground = AccentBrush });
-            qPanel.Children.Add(MakeSecondaryButton(S.QuotaReset, () => { draft.Quota.UsedRxBytes = 0; draft.Quota.UsedTxBytes = 0; draft.Quota.LimitReached = false; draft.Quota.WarnedThisCycle = false; RebuildFields(); }));
-            fields.Children.Add(MakeCard(qPanel, padding: new Thickness(10, 8)));
+                qPanel.Children.Add(new TextBlock { Text = $"Server Quota: {Formatters.Bytes(draft.Quota.ServerQuotaUsedBytes ?? 0)} / {Formatters.Bytes(draft.Quota.ServerQuotaTotalBytes.Value)}", FontSize = 11, FontFamily = P.FontMono, Foreground = P.Accent });
+            qPanel.Children.Add(MakeSubtleButton(S.QuotaReset, "refresh", () => { draft.Quota.UsedRxBytes = 0; draft.Quota.UsedTxBytes = 0; draft.Quota.LimitReached = false; draft.Quota.WarnedThisCycle = false; RebuildFields(); }));
+            fields.Children.Add(MakeRaisedCard(qPanel, padding: new Thickness(12, 10), radius: 10));
         }
 
-        advSwitch.IsCheckedChanged += (_, _) => { advanced = advSwitch.IsChecked == true; RebuildFields(); };
+        // advSwitch callback wired inline via MakePrismSwitch
         RebuildVariants(); RebuildFields();
 
         var btns = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 8, 0, 0) };
-        btns.Children.Add(MakeAccentButton(S.Save, () =>
+        btns.Children.Add(MakePrimaryButton(S.Save, "check", () =>
         {
             if (draft.Port <= 0 || draft.Port > 65535) draft.Port = ProtocolSpecs.DefaultPort(draft.Protocol);
             var missing = ProtocolSpecs.GetMissingRequiredFields(draft);
@@ -1337,58 +1924,123 @@ public sealed class MainWindow : Window
             CloseModal(); PopulateConfigsList(); UpdateHomeLive(_supervisor.Snapshot); ShowToast($"Saved {draft.Name}");
             onCompleted?.Invoke();
         }));
-        btns.Children.Add(MakeSecondaryButton(S.Revert, () => OpenEditProfileModal(original.Clone(), isNew, advanced, familyProtocols, missingBanner, onCompleted)));
-        btns.Children.Add(MakeSecondaryButton(S.Cancel, () => { CloseModal(); onCompleted?.Invoke(); }));
+        btns.Children.Add(MakeSubtleButton(S.Revert, "refresh", () => OpenEditProfileModal(original.Clone(), isNew, advanced, familyProtocols, missingBanner, onCompleted)));
+        btns.Children.Add(MakeSubtleButton(S.Cancel, "x", () => { CloseModal(); onCompleted?.Invoke(); }));
         container.Children.Add(btns);
 
         ShowModal(isNew ? $"Add {draft.Protocol}" : $"{S.EditConfig} · {draft.Protocol}", container);
     }
 
     // ------------------------------------------------------------------
-    // TAB 3: SPEED TEST
+    // TAB 3: SPEED TEST — PRISM Details-Window Rhythm
     // ------------------------------------------------------------------
     private Control BuildSpeedView()
     {
-        _speedGauge = new SpeedGaugeControl { Width = 230, Height = 230, HorizontalAlignment = HorizontalAlignment.Center };
-        _speedStageText = new TextBlock { Text = S.SpeedSubtitle, FontSize = 12, Foreground = MutedBrush, HorizontalAlignment = HorizontalAlignment.Center, TextWrapping = TextWrapping.Wrap };
-        _speedMetricsText = new TextBlock { Text = "DL: — Mbps   ·   UL: — Mbps   ·   Ping: — ms   ·   Jitter: — ms   ·   Loss: —%", FontSize = 12.5, FontWeight = FontWeight.SemiBold, Foreground = FgBrush, HorizontalAlignment = HorizontalAlignment.Center };
-        _speedRouteText = new TextBlock { Text = _supervisor.Snapshot.Phase == ConnectionPhase.Connected ? $"Route: Through VPN ({_supervisor.Snapshot.ActiveProfileName})" : "Route: Direct Internet (VPN Off)", FontSize = 11.5, Foreground = AccentBrush, HorizontalAlignment = HorizontalAlignment.Center };
+        var wide = (Bounds.Width > 0 ? Bounds.Width : Width) >= 820;
 
-        var serverRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Center };
+        _speedGauge = new SpeedGaugeControl
+        {
+            Width = 224, Height = 224,
+            IsDark = IsDark, AccentStart = P.AccentSolidColor, AccentEnd = P.AccentPartnerColor,
+            HorizontalAlignment = HorizontalAlignment.Center
+        };
+        _speedStageText = new TextBlock { Text = S.SpeedSubtitle, FontSize = 12, Foreground = P.TextTertiary, HorizontalAlignment = HorizontalAlignment.Center, TextWrapping = TextWrapping.Wrap };
+        _speedRouteText = new TextBlock
+        {
+            Text = _supervisor.Snapshot.Phase == ConnectionPhase.Connected ? $"{S.Route}: VPN ({_supervisor.Snapshot.ActiveProfileName})" : $"{S.Route}: Direct Internet",
+            FontSize = 11.5, FontWeight = FontWeight.Medium, Foreground = _supervisor.Snapshot.Phase == ConnectionPhase.Connected ? P.Success : P.TextSecondary
+        };
+        var routePill = new Border
+        {
+            Padding = new Thickness(10, 4), CornerRadius = new CornerRadius(999),
+            Background = _supervisor.Snapshot.Phase == ConnectionPhase.Connected ? P.SuccessSoft : P.ControlBg,
+            BorderBrush = P.BorderSubtle, BorderThickness = new Thickness(1),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Child = _speedRouteText
+        };
+
+        _speedDlVal = StatValue("— Mbps", mono: true);
+        _speedUlVal = StatValue("— Mbps", mono: true);
+        _speedPingVal = StatValue("— ms", mono: true);
+        _speedJitterVal = StatValue("— ms / —%", mono: true);
+
+        var stats = new Grid { ColumnDefinitions = new ColumnDefinitions(wide ? "*,*,*,*" : "*,*"), RowDefinitions = new RowDefinitions(wide ? "Auto" : "Auto,Auto") };
+        if (wide)
+        {
+            stats.Children.Add(SetCol(WithMargin(MakeStatTile(S.Download, _speedDlVal), 0, 0, 4, 0), 0));
+            stats.Children.Add(SetCol(WithMargin(MakeStatTile(S.Upload, _speedUlVal), 4, 0, 4, 0), 1));
+            stats.Children.Add(SetCol(WithMargin(MakeStatTile(S.Ping, _speedPingVal), 4, 0, 4, 0), 2));
+            stats.Children.Add(SetCol(WithMargin(MakeStatTile($"{S.Jitter} / {S.PacketLoss}", _speedJitterVal), 4, 0, 0, 0), 3));
+        }
+        else
+        {
+            stats.Children.Add(WithMargin(MakeStatTile(S.Download, _speedDlVal), 0, 0, 4, 4));
+            stats.Children.Add(SetCol(WithMargin(MakeStatTile(S.Upload, _speedUlVal), 4, 0, 0, 4), 1));
+            var pTile = WithMargin(MakeStatTile(S.Ping, _speedPingVal), 0, 4, 4, 0); Grid.SetRow(pTile, 1); stats.Children.Add(pTile);
+            var jTile = WithMargin(MakeStatTile($"{S.Jitter} / {S.PacketLoss}", _speedJitterVal), 4, 4, 0, 0); Grid.SetRow(jTile, 1); SetCol(jTile, 1); stats.Children.Add(jTile);
+        }
+
+        var serverWrap = new WrapPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
         foreach (var opt in SpeedTestService.Servers)
         {
             var cap = opt.Id;
-            serverRow.Children.Add(MakeChip(opt.Label, _selectedSpeedServer == opt.Id, () => { _selectedSpeedServer = cap; RenderActiveTab(); }));
+            var ch = MakeChip(opt.Label, _selectedSpeedServer == opt.Id, () => { _selectedSpeedServer = cap; RenderActiveTab(); });
+            ch.Margin = new Thickness(3);
+            serverWrap.Children.Add(ch);
         }
 
-        _speedStartBtn = MakeAccentButton(_speed.IsRunning ? S.StopTest : S.StartTest, async () =>
+        _speedStartBtn = MakePrimaryButton(_speed.IsRunning ? S.StopTest : S.StartTest, _speed.IsRunning ? "x" : "bolt", async () =>
         {
             if (_speed.IsRunning) { _speed.Stop(); return; }
             _speedStartBtn!.Content = S.StopTest;
             await _speed.RunAsync(_supervisor, _vault, _quota, _selectedSpeedServer);
             RenderActiveTab();
-        });
+        }, height: 38);
         _speedStartBtn.HorizontalAlignment = HorizontalAlignment.Center;
-        _speedStartBtn.Padding = new Thickness(28, 11);
+        _speedStartBtn.Padding = new Thickness(28, 0);
 
-        var histPanel = new StackPanel { Spacing = 6 };
-        histPanel.Children.Add(new TextBlock { Text = S.History, FontSize = 13.5, FontWeight = FontWeight.Bold, Foreground = FgBrush });
-        foreach (var h in _vault.Data.Preferences.SpeedTestHistory.Take(8))
+        var histPanel = new StackPanel { Spacing = 4, Margin = new Thickness(0, 6, 0, 0) };
+        histPanel.Children.Add(new TextBlock { Text = S.History, FontSize = 11, FontWeight = FontWeight.SemiBold, LetterSpacing = 0.7, Foreground = P.TextTertiary, Margin = new Thickness(2, 0, 2, 4) });
+        if (_vault.Data.Preferences.SpeedTestHistory.Count == 0)
         {
-            var ts = DateTimeOffset.FromUnixTimeMilliseconds(h.TimestampMs).ToLocalTime().ToString("MM-dd HH:mm");
-            histPanel.Children.Add(MakeCard(new TextBlock
+            histPanel.Children.Add(new TextBlock { Text = S.IsRtl ? "هنوز نتیجه‌ای ثبت نشده است." : "No speed tests recorded yet.", FontSize = 12, Foreground = P.TextTertiary, Margin = new Thickness(2, 2) });
+        }
+        else
+        {
+            foreach (var h in _vault.Data.Preferences.SpeedTestHistory.Take(8))
             {
-                Text = $"{ts}  ·  ↓ {h.DownloadMbps:0.0} Mbps  ↑ {h.UploadMbps:0.0} Mbps  ·  Ping {h.PingMs?.ToString("0.#") ?? "—"} ms  ·  {h.ServerName}  ({(h.VpnActive ? "VPN" : "Direct")})",
-                FontSize = 11.5, Foreground = FgBrush, TextWrapping = TextWrapping.Wrap
-            }, padding: new Thickness(10, 7)));
+                var ts = DateTimeOffset.FromUnixTimeMilliseconds(h.TimestampMs).ToLocalTime().ToString("MM-dd HH:mm");
+                var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
+                row.Children.Add(new Border
+                {
+                    Padding = new Thickness(6, 2), CornerRadius = new CornerRadius(5),
+                    Background = h.VpnActive ? P.SuccessSoft : P.ControlBg,
+                    Child = new TextBlock { Text = h.VpnActive ? "VPN" : "Direct", FontSize = 10, FontWeight = FontWeight.SemiBold, Foreground = h.VpnActive ? P.Success : P.TextTertiary }
+                });
+                row.Children.Add(SetCol(new TextBlock
+                {
+                    Text = $"↓ {h.DownloadMbps:0.0}  ↑ {h.UploadMbps:0.0} Mbps  ·  {h.PingMs?.ToString("0.#") ?? "—"} ms",
+                    FontSize = 12, FontFamily = P.FontMono, Foreground = P.TextPrimary, Margin = new Thickness(10, 0), VerticalAlignment = VerticalAlignment.Center
+                }, 1));
+                row.Children.Add(SetCol(new TextBlock { Text = $"{h.ServerName} · {ts}", FontSize = 11, Foreground = P.TextTertiary, VerticalAlignment = VerticalAlignment.Center }, 2));
+                histPanel.Children.Add(MakeRaisedCard(row, padding: new Thickness(12, 8), radius: 9));
+            }
         }
 
         return new ScrollViewer
         {
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             Content = new StackPanel
             {
-                Spacing = 12, Margin = new Thickness(20, 16, 20, 16),
-                Children = { new TextBlock { Text = S.TabSpeed, FontSize = 20, FontWeight = FontWeight.Bold, Foreground = FgBrush }, _speedRouteText, _speedGauge, _speedStageText, _speedMetricsText, serverRow, _speedStartBtn, histPanel }
+                Spacing = 14, MaxWidth = 760, HorizontalAlignment = HorizontalAlignment.Stretch,
+                Margin = new Thickness(wide ? 26 : 14, 20, wide ? 26 : 14, 22),
+                Children =
+                {
+                    new TextBlock { Text = S.TabSpeed, FontSize = 20, FontWeight = FontWeight.SemiBold, Foreground = P.TextPrimary },
+                    routePill, _speedGauge, _speedStageText, stats, serverWrap, _speedStartBtn,
+                    new Border { Height = 1, Background = P.Divider, Margin = new Thickness(0, 4) },
+                    histPanel
+                }
             }
         };
     }
@@ -1397,97 +2049,298 @@ public sealed class MainWindow : Window
     {
         if (_speedGauge != null) { _speedGauge.Mbps = p.LiveMbps; _speedGauge.Caption = p.Stage.Contains("Up") ? "Upload Mbps" : "Mbps"; }
         if (_speedStageText != null) _speedStageText.Text = $"{p.Stage} · {p.EngineName}" + (string.IsNullOrEmpty(p.ExitIp) ? "" : $" · IP {p.ExitIp}");
-        if (_speedMetricsText != null) _speedMetricsText.Text = $"DL: {p.DownloadMbps:0.0} Mbps   ·   UL: {p.UploadMbps:0.0} Mbps   ·   Ping: {p.PingMs?.ToString("0.#") ?? "—"} ms   ·   Jitter: {p.JitterMs?.ToString("0.#") ?? "—"} ms   ·   Loss: {p.PacketLossPercent?.ToString("0") ?? "—"}%";
-        if (_speedRouteText != null) _speedRouteText.Text = $"Route: {p.RouteLabel}";
+        if (_speedDlVal != null) _speedDlVal.Text = $"{p.DownloadMbps:0.0} Mbps";
+        if (_speedUlVal != null) _speedUlVal.Text = $"{p.UploadMbps:0.0} Mbps";
+        if (_speedPingVal != null) _speedPingVal.Text = $"{p.PingMs?.ToString("0.#") ?? "—"} ms";
+        if (_speedJitterVal != null) _speedJitterVal.Text = $"{p.JitterMs?.ToString("0.#") ?? "—"} / {p.PacketLossPercent?.ToString("0") ?? "—"}%";
+        if (_speedRouteText != null) _speedRouteText.Text = $"{S.Route}: {p.RouteLabel}";
     }
 
     // ------------------------------------------------------------------
-    // TAB 4: SETTINGS & DIAGNOSTICS
+    // TAB 4: SETTINGS — Minimal Essentials + Explicit Advanced Mode Gate
     // ------------------------------------------------------------------
     private Control BuildSettingsView()
     {
-        var p = _vault.Data.Preferences;
-        var sp = new StackPanel { Spacing = 10, Margin = new Thickness(20, 16, 20, 20) };
-        sp.Children.Add(new TextBlock { Text = $"{S.TabSettings} · v{AppMeta.Version}", FontSize = 20, FontWeight = FontWeight.Bold, Foreground = FgBrush });
+        var pref = _vault.Data.Preferences;
+        var wide = (Bounds.Width > 0 ? Bounds.Width : Width) >= 820;
+        var sp = new StackPanel { Spacing = 14, MaxWidth = 760, HorizontalAlignment = HorizontalAlignment.Stretch, Margin = new Thickness(wide ? 26 : 14, 20, wide ? 26 : 14, 28) };
 
-        // Language & Theme
-        var langRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        langRow.Children.Add(MakeChip("English", p.Language == "en", () => { _vault.Update(v => v.Preferences.Language = "en"); BuildShell(); }));
-        langRow.Children.Add(MakeChip("فارسی (RTL)", p.Language == "fa", () => { _vault.Update(v => v.Preferences.Language = "fa"); BuildShell(); }));
-        sp.Children.Add(MakeCard(new StackPanel { Spacing = 6, Children = { new TextBlock { Text = S.Language, FontSize = 12.5, FontWeight = FontWeight.SemiBold, Foreground = FgBrush }, langRow } }, padding: new Thickness(12, 9)));
-
-        var themeRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        themeRow.Children.Add(MakeChip(S.DarkOled, IsDark, () => { _vault.Update(v => v.Preferences.ThemeMode = "dark"); BuildShell(); }));
-        themeRow.Children.Add(MakeChip(S.LightMode, !IsDark, () => { _vault.Update(v => v.Preferences.ThemeMode = "light"); BuildShell(); }));
-        sp.Children.Add(MakeCard(new StackPanel { Spacing = 6, Children = { new TextBlock { Text = S.Theme, FontSize = 12.5, FontWeight = FontWeight.SemiBold, Foreground = FgBrush }, themeRow } }, padding: new Thickness(12, 9)));
-
-        sp.Children.Add(MakeToggle(S.MatteMode, p.MatteLowPowerMode, v => { _vault.Update(x => x.Preferences.MatteLowPowerMode = v); BuildShell(); }));
-        sp.Children.Add(MakeToggle(S.KillSwitchSetting, p.KillSwitchHold, v => _vault.Update(x => x.Preferences.KillSwitchHold = v)));
-        sp.Children.Add(MakeToggle(S.AutoReconnect, p.AutoReconnect, v => _vault.Update(x => x.Preferences.AutoReconnect = v)));
-        sp.Children.Add(MakeToggle(S.BypassLan, p.BypassLan, v => _vault.Update(x => x.Preferences.BypassLan = v)));
-        sp.Children.Add(MakeToggle(S.MlabConsent, p.MlabConsentGiven, v => _vault.Update(x => x.Preferences.MlabConsentGiven = v)));
-
-        var dnsBox = new TextBox { Text = p.GlobalDns, Watermark = "1.1.1.1,9.9.9.9", Background = SurfaceAltBrush };
-        dnsBox.LostFocus += (_, _) => _vault.Update(v => v.Preferences.GlobalDns = dnsBox.Text?.Trim() ?? "1.1.1.1");
-        sp.Children.Add(MakeCard(new StackPanel { Spacing = 4, Children = { new TextBlock { Text = S.GlobalDns, FontSize = 12, Foreground = MutedBrush }, dnsBox } }, padding: new Thickness(12, 8)));
-
-        var mtuBox = new TextBox { Text = p.GlobalMtu.ToString(), Watermark = "1420", Background = SurfaceAltBrush };
-        mtuBox.LostFocus += (_, _) => { if (int.TryParse(mtuBox.Text, out var m)) _vault.Update(v => v.Preferences.GlobalMtu = Math.Clamp(m, 1280, 9000)); };
-        sp.Children.Add(MakeCard(new StackPanel { Spacing = 4, Children = { new TextBlock { Text = S.GlobalMtu, FontSize = 12, Foreground = MutedBrush }, mtuBox } }, padding: new Thickness(12, 8)));
-
-        // Engines & Drivers Health
-        var engPanel = new StackPanel { Spacing = 6 };
-        engPanel.Children.Add(new TextBlock { Text = S.EnginesTitle, FontSize = 13.5, FontWeight = FontWeight.Bold, Foreground = FgBrush });
-        foreach (var item in DependencyVerifier.InspectAll())
+        sp.Children.Add(new StackPanel
         {
-            var col = item.Status == "OK" ? GreenBrush : item.Status == "WARN" ? AmberBrush : RedBrush;
-            engPanel.Children.Add(new TextBlock { Text = $"[{item.Status}] {item.Name} — {item.Detail}", FontSize = 11.5, Foreground = col, TextWrapping = TextWrapping.Wrap });
-        }
-        var engActions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 6, 0, 0) };
-        engActions.Children.Add(MakeSecondaryButton(S.RepairDrivers, async () =>
-        {
-            var (_, msg) = await DependencyVerifier.RepairWindowsDriversAsync();
-            ShowToast(msg);
-            RenderActiveTab();
-        }));
-        engActions.Children.Add(MakeAccentButton(S.LeakCheck, async () =>
-        {
-            var res = await _supervisor.RunLeakCheckAsync();
-            ShowModal(S.LeakCheck, new TextBlock { Text = $"Active Tunnel: {(res.VpnActive ? "YES" : "NO (Direct)")}\nIPv4 Observed: {res.DirectOrActiveIpv4}\nIPv6 Observed: {res.Ipv6Observed}\n\n{res.Note}", Foreground = FgBrush, TextWrapping = TextWrapping.Wrap });
-        }));
-        engPanel.Children.Add(engActions);
-        sp.Children.Add(MakeCard(engPanel, padding: new Thickness(12, 10)));
-
-        sp.Children.Add(MakeCard(new StackPanel { Spacing = 3, Children = { new TextBlock { Text = S.StorageLocation, FontSize = 12, FontWeight = FontWeight.SemiBold, Foreground = FgBrush }, new TextBlock { Text = $"{_vault.DataDir} ({_vault.LastLoadStatus} · {AppPaths.StorageNote})", FontSize = 11, Foreground = AccentBrush, TextWrapping = TextWrapping.Wrap } } }, padding: new Thickness(12, 8)));
-
-        // Redacted logs
-        var logText = string.Join("\n", _supervisor.GetLogs().TakeLast(40).Select(l => l.ToString()));
-        sp.Children.Add(MakeCard(new StackPanel
-        {
-            Spacing = 6,
+            Spacing = 2,
             Children =
             {
-                new Grid
-                {
-                    ColumnDefinitions = new ColumnDefinitions("*,Auto"),
-                    Children =
-                    {
-                        new TextBlock { Text = S.Diagnostics, FontSize = 13, FontWeight = FontWeight.Bold, Foreground = FgBrush, VerticalAlignment = VerticalAlignment.Center },
-                        SetCol(MakeSecondaryButton(S.ClearLogs, () => { _supervisor.ClearLogs(); RenderActiveTab(); }), 1)
-                    }
-                },
-                new TextBox { Text = string.IsNullOrEmpty(logText) ? "No logs yet." : logText, IsReadOnly = true, AcceptsReturn = true, Height = 120, FontSize = 10.5, Background = SurfaceAltBrush }
+                new TextBlock { Text = S.TabSettings, FontSize = 20, FontWeight = FontWeight.SemiBold, Foreground = P.TextPrimary },
+                new TextBlock { Text = S.IsRtl ? "تنظیمات اصلی به صورت خلوت؛ گزینه‌های تخصصی در Advanced Mode." : "Calm defaults — toggle Advanced Mode below for technical tuning.", FontSize = 12, Foreground = P.TextTertiary }
             }
-        }, padding: new Thickness(12, 9)));
+        });
 
-        sp.Children.Add(MakeCard(new TextBlock { Text = $"{S.PrivacyNote}\n\n{KillSwitchGuard.PlatformNote()}", FontSize = 11, Foreground = MutedBrush, TextWrapping = TextWrapping.Wrap }, padding: new Thickness(12, 9)));
-        sp.Children.Add(MakeDangerButton(S.WipeVault, async () => { await _supervisor.DisconnectAsync(); _vault.WipeAll(); ShowToast("Local vault wiped."); BuildShell(); }));
+        // PRISM Appearance: 3 Visual Theme Cards
+        var themeCards = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,*") };
+        themeCards.Children.Add(SetCol(WithMargin(MakeThemePreviewCard("light", S.LightMode, !IsDark), 0, 0, 5, 0), 0));
+        themeCards.Children.Add(SetCol(WithMargin(MakeThemePreviewCard("dark", S.DarkOled, IsDark && !IsMatte), 5, 0, 5, 0), 1));
+        themeCards.Children.Add(SetCol(WithMargin(MakeThemePreviewCard("matte", S.MatteMode, IsDark && IsMatte), 5, 0, 0, 0), 2));
 
-        return new ScrollViewer { Content = sp };
+        // PRISM 6 Accent Swatches
+        var swatchRow = new WrapPanel { Orientation = Orientation.Horizontal };
+        foreach (var ac in PrismPalette.Accents)
+        {
+            var cap = ac;
+            var active = _ui.Accent == ac.Key;
+            var dotColor = Color.Parse(IsDark ? ac.DarkSolid : ac.LightSolid);
+            var dot = new Border
+            {
+                Width = 26, Height = 26, CornerRadius = new CornerRadius(13),
+                Background = new SolidColorBrush(dotColor),
+                BorderBrush = active ? P.TextPrimary : PrismPalette.Alpha("#FFFFFF", 40),
+                BorderThickness = new Thickness(active ? 2 : 1),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Child = active ? PrismIcons.Make("check", 13, PrismPalette.Solid(IsDark ? ac.DarkOnSolid : ac.LightOnSolid), strokeWidth: 2.5) : null
+            };
+            var swBtn = new Button
+            {
+                Background = Brushes.Transparent, Padding = new Thickness(6, 4), CornerRadius = new CornerRadius(8),
+                Cursor = new Cursor(StandardCursorType.Hand),
+                Margin = new Thickness(0, 0, 6, 0),
+                Content = new StackPanel
+                {
+                    Spacing = 4, HorizontalAlignment = HorizontalAlignment.Center,
+                    Children = { dot, new TextBlock { Text = S.IsRtl ? ac.LabelFa : ac.LabelEn, FontSize = 10.5, Foreground = active ? P.TextPrimary : P.TextTertiary, HorizontalAlignment = HorizontalAlignment.Center } }
+                }
+            };
+            swBtn.Click += (_, _) => { _ui.Accent = cap.Key; _ui.Save(); BuildShell(); };
+            swatchRow.Children.Add(swBtn);
+        }
+
+        // Language & Density segmented row
+        var langSeg = MakeSegmented([("en", "English"), ("fa", "فارسی (RTL)")], pref.Language, v =>
+        {
+            _vault.Update(x => x.Preferences.Language = v);
+            BuildShell();
+        });
+        var densSeg = MakeSegmented([("comfortable", S.IsRtl ? "راحت" : "Comfortable"), ("compact", S.IsRtl ? "فشرده" : "Compact")], _ui.Density, v =>
+        {
+            _ui.Density = v; _ui.Save(); RenderActiveTab();
+        });
+
+        var prefsRow = new Grid { ColumnDefinitions = new ColumnDefinitions(wide ? "*,*" : "*"), RowDefinitions = new RowDefinitions(wide ? "Auto" : "Auto,Auto") };
+        var langBox = new StackPanel { Spacing = 5, Margin = wide ? new Thickness(0, 0, 7, 0) : new Thickness(0, 0, 0, 8), Children = { new TextBlock { Text = S.Language, FontSize = 12, FontWeight = FontWeight.Medium, Foreground = P.TextSecondary }, langSeg } };
+        var densBox = new StackPanel { Spacing = 5, Margin = wide ? new Thickness(7, 0, 0, 0) : new Thickness(0), Children = { new TextBlock { Text = S.IsRtl ? "تراکم فهرست" : "Row Density", FontSize = 12, FontWeight = FontWeight.Medium, Foreground = P.TextSecondary }, densSeg } };
+        prefsRow.Children.Add(langBox);
+        if (wide) prefsRow.Children.Add(SetCol(densBox, 1)); else prefsRow.Children.Add(SetRow(densBox, 1));
+
+        sp.Children.Add(SectionLabel(S.Theme));
+        sp.Children.Add(MakeRaisedCard(new StackPanel
+        {
+            Spacing = 14,
+            Children =
+            {
+                themeCards,
+                new Border { Height = 1, Background = P.Divider },
+                new StackPanel { Spacing = 6, Children = { new TextBlock { Text = S.IsRtl ? "رنگ تاکیدی (Accent)" : "Accent Colour", FontSize = 12, FontWeight = FontWeight.Medium, Foreground = P.TextSecondary }, swatchRow } },
+                new Border { Height = 1, Background = P.Divider },
+                prefsRow,
+                MakeInlineToggleRow(S.IsRtl ? "کاهش انیمیشن (Reduce Motion)" : "Reduce Motion", _ui.ReduceMotion, v => { _ui.ReduceMotion = v; _ui.Save(); BuildShell(); })
+            }
+        }, padding: new Thickness(16), radius: 12));
+
+        // Essential Protection (calm, only 3 everyday toggles!)
+        sp.Children.Add(SectionLabel(S.IsRtl ? "امنیت پایه" : "Protection"));
+        sp.Children.Add(MakeRaisedCard(new StackPanel
+        {
+            Spacing = 10,
+            Children =
+            {
+                MakeInlineToggleRow(S.KillSwitchSetting, pref.KillSwitchHold, v => _vault.Update(x => x.Preferences.KillSwitchHold = v)),
+                new Border { Height = 1, Background = P.Divider },
+                MakeInlineToggleRow(S.AutoReconnect, pref.AutoReconnect, v => _vault.Update(x => x.Preferences.AutoReconnect = v)),
+                new Border { Height = 1, Background = P.Divider },
+                MakeInlineToggleRow(S.MlabConsent, pref.MlabConsentGiven, v => _vault.Update(x => x.Preferences.MlabConsentGiven = v))
+            }
+        }, padding: new Thickness(16, 12), radius: 12));
+
+        // Explicit Advanced Mode Gate Card
+        var advSwitch = MakePrismSwitch(IsAdv, val => { _ui.AdvancedUiMode = val; _ui.Save(); BuildShell(); });
+        var advGateRow = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
+        advGateRow.Children.Add(MakeIconTile("sliders", P.Accent, P.AccentSoft, 32));
+        advGateRow.Children.Add(SetCol(new StackPanel
+        {
+            Spacing = 2, Margin = new Thickness(12, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center,
+            Children =
+            {
+                new TextBlock { Text = S.AdvancedMode, FontSize = 13.5, FontWeight = FontWeight.SemiBold, Foreground = P.TextPrimary },
+                new TextBlock { Text = S.IsRtl ? "نمایش DNS، MTU، شبکه محلی، سلامت موتورها، تست نشت، لاگ‌ها و حذف دیتابیس" : "Show DNS, MTU, LAN bypass, engine diagnostics, driver repair, leak check & logs", FontSize = 11.5, Foreground = P.TextTertiary, TextWrapping = TextWrapping.Wrap }
+            }
+        }, 1));
+        advGateRow.Children.Add(SetCol(advSwitch, 2));
+        var advCard = MakeRaisedCard(advGateRow, padding: new Thickness(16, 12), radius: 12);
+        advCard.BorderBrush = IsAdv ? P.AccentBorder : P.BorderDefault;
+        sp.Children.Add(advCard);
+
+        // ADVANCED SECTION (completely hidden when Advanced Mode is OFF!)
+        if (IsAdv)
+        {
+            sp.Children.Add(SectionLabel(S.IsRtl ? "تنظیمات تخصصی شبکه" : "Network Tuning (Advanced)"));
+            var dnsBox = new TextBox { Text = pref.GlobalDns, Watermark = "1.1.1.1,9.9.9.9", Background = P.InputBg, Foreground = P.TextPrimary, BorderBrush = P.InputBorder, FontFamily = P.FontMono, CornerRadius = new CornerRadius(8) };
+            dnsBox.LostFocus += (_, _) => _vault.Update(v => v.Preferences.GlobalDns = dnsBox.Text?.Trim() ?? "1.1.1.1");
+            var mtuBox = new TextBox { Text = pref.GlobalMtu.ToString(), Watermark = "1420", Background = P.InputBg, Foreground = P.TextPrimary, BorderBrush = P.InputBorder, FontFamily = P.FontMono, CornerRadius = new CornerRadius(8) };
+            mtuBox.LostFocus += (_, _) => { if (int.TryParse(mtuBox.Text, out var m)) _vault.Update(v => v.Preferences.GlobalMtu = Math.Clamp(m, 1280, 9000)); };
+            var netGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*") };
+            netGrid.Children.Add(new StackPanel { Spacing = 4, Margin = new Thickness(0, 0, 6, 0), Children = { new TextBlock { Text = S.GlobalDns, FontSize = 12, Foreground = P.TextSecondary }, dnsBox } });
+            netGrid.Children.Add(SetCol(new StackPanel { Spacing = 4, Margin = new Thickness(6, 0, 0, 0), Children = { new TextBlock { Text = S.GlobalMtu, FontSize = 12, Foreground = P.TextSecondary }, mtuBox } }, 1));
+
+            sp.Children.Add(MakeRaisedCard(new StackPanel
+            {
+                Spacing = 12,
+                Children =
+                {
+                    netGrid,
+                    new Border { Height = 1, Background = P.Divider },
+                    MakeInlineToggleRow(S.BypassLan, pref.BypassLan, v => _vault.Update(x => x.Preferences.BypassLan = v))
+                }
+            }, padding: new Thickness(16, 12), radius: 12));
+
+            // Engines & Drivers
+            sp.Children.Add(SectionLabel(S.EnginesTitle));
+            var engPanel = new StackPanel { Spacing = 7 };
+            foreach (var item in DependencyVerifier.InspectAll())
+            {
+                var dotC = item.Status == "OK" ? P.Success : item.Status == "WARN" ? P.Warning : P.Danger;
+                var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*") };
+                row.Children.Add(new Border { Width = 7, Height = 7, CornerRadius = new CornerRadius(4), Background = dotC, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) });
+                row.Children.Add(SetCol(new TextBlock { Text = $"{item.Name}", FontSize = 12, FontWeight = FontWeight.SemiBold, Foreground = P.TextPrimary, Margin = new Thickness(0, 0, 8, 0) }, 1));
+                row.Children.Add(SetCol(new TextBlock { Text = item.Detail, FontSize = 11.5, FontFamily = P.FontMono, Foreground = P.TextTertiary, TextWrapping = TextWrapping.Wrap }, 2));
+                engPanel.Children.Add(row);
+            }
+            var engActions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 8, 0, 0) };
+            engActions.Children.Add(MakeSubtleButton(S.RepairDrivers, "wrench", async () =>
+            {
+                var (_, msg) = await DependencyVerifier.RepairWindowsDriversAsync();
+                ShowToast(msg);
+                RenderActiveTab();
+            }));
+            engActions.Children.Add(MakePrimaryButton(S.LeakCheck, "shield-check", async () =>
+            {
+                var res = await _supervisor.RunLeakCheckAsync();
+                ShowModal(S.LeakCheck, new TextBlock
+                {
+                    Text = $"Active Tunnel: {(res.VpnActive ? "YES" : "NO (Direct)")}\nIPv4 Observed: {res.DirectOrActiveIpv4}\nIPv6 Observed: {res.Ipv6Observed}\n\n{res.Note}",
+                    Foreground = P.TextPrimary, FontFamily = P.FontMono, FontSize = 12, TextWrapping = TextWrapping.Wrap
+                });
+            }, height: 30));
+            engPanel.Children.Add(engActions);
+            sp.Children.Add(MakeRaisedCard(engPanel, padding: new Thickness(16, 12), radius: 12));
+
+            // Storage & Redacted Logs
+            sp.Children.Add(SectionLabel(S.Diagnostics));
+            sp.Children.Add(MakeRaisedCard(new StackPanel
+            {
+                Spacing = 8,
+                Children =
+                {
+                    new TextBlock { Text = $"{S.StorageLocation}: {_vault.DataDir} ({_vault.LastLoadStatus} · {AppPaths.StorageNote})", FontSize = 11.5, FontFamily = P.FontMono, Foreground = P.Accent, TextWrapping = TextWrapping.Wrap },
+                    new Grid
+                    {
+                        ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+                        Children =
+                        {
+                            new TextBlock { Text = S.Diagnostics, FontSize = 12.5, FontWeight = FontWeight.Medium, Foreground = P.TextSecondary, VerticalAlignment = VerticalAlignment.Center },
+                            SetCol(MakeSubtleButton(S.ClearLogs, "trash", () => { _supervisor.ClearLogs(); RenderActiveTab(); }), 1)
+                        }
+                    },
+                    new TextBox
+                    {
+                        Text = string.Join("\n", _supervisor.GetLogs().TakeLast(40).Select(l => l.ToString())) is { Length: > 0 } lt ? lt : "No logs yet.",
+                        IsReadOnly = true, AcceptsReturn = true, Height = 126, FontSize = 11, FontFamily = P.FontMono,
+                        Background = P.InputBg, Foreground = P.TextSecondary, BorderBrush = P.InputBorder, CornerRadius = new CornerRadius(8)
+                    },
+                    new TextBlock { Text = $"{S.PrivacyNote}\n{KillSwitchGuard.PlatformNote()}", FontSize = 11, Foreground = P.TextTertiary, TextWrapping = TextWrapping.Wrap }
+                }
+            }, padding: new Thickness(16, 12), radius: 12));
+
+            // Danger Zone
+            var wipeRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+            wipeRow.Children.Add(new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center, Children = { new TextBlock { Text = S.WipeVault, FontSize = 13, FontWeight = FontWeight.SemiBold, Foreground = P.Danger }, new TextBlock { Text = S.IsRtl ? "حذف دائمی تمامی کانفیگ‌ها و تنظیمات محلی" : "Permanently remove all saved profiles and local state", FontSize = 11, Foreground = P.TextTertiary } } });
+            wipeRow.Children.Add(SetCol(MakeDangerButton(S.WipeVault, async () => { await _supervisor.DisconnectAsync(); _vault.WipeAll(); ShowToast("Local vault wiped."); BuildShell(); }), 1));
+            sp.Children.Add(MakeRaisedCard(wipeRow, padding: new Thickness(16, 12), radius: 12));
+        }
+
+        // Honest compact footer notice
+        sp.Children.Add(new TextBlock
+        {
+            Text = $"{S.PreReleaseBanner} · {AppMeta.RepoUrl}",
+            FontSize = 11, Foreground = P.TextTertiary, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 6, 0, 0)
+        });
+
+        return new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = sp };
+    }
+
+    private Control MakeThemePreviewCard(string mode, string label, bool active)
+    {
+        var bg = mode == "light" ? "#ECEEF4" : mode == "matte" ? "#111319" : "#07080B";
+        var sb = mode == "light" ? "#FFFFFF" : mode == "matte" ? "#161822" : "#14151C";
+        var sheet = mode == "light" ? "#FBFBFD" : "#0D0E13";
+        var bar = mode == "light" ? "#CBD5E1" : "#262836";
+
+        var mock = new Border
+        {
+            Height = 62, CornerRadius = new CornerRadius(8), Background = PrismPalette.Solid(bg),
+            Padding = new Thickness(5), BorderBrush = PrismPalette.Alpha(mode == "light" ? "#101428" : "#FFFFFF", 24), BorderThickness = new Thickness(1),
+            Child = new Grid
+            {
+                ColumnDefinitions = new ColumnDefinitions("24,*"),
+                Children =
+                {
+                    new Border { CornerRadius = new CornerRadius(4), Background = PrismPalette.Solid(sb), Margin = new Thickness(0, 0, 2, 0) },
+                    SetCol(new Border
+                    {
+                        CornerRadius = new CornerRadius(4), Background = PrismPalette.Solid(sheet), Padding = new Thickness(6), Margin = new Thickness(2, 0, 0, 0),
+                        Child = new StackPanel
+                        {
+                            Spacing = 4, VerticalAlignment = VerticalAlignment.Center,
+                            Children =
+                            {
+                                new Border { Height = 5, Width = 38, CornerRadius = new CornerRadius(2), Background = P.AccentSolid, HorizontalAlignment = HorizontalAlignment.Left },
+                                new Border { Height = 4, CornerRadius = new CornerRadius(2), Background = PrismPalette.Solid(bar) },
+                                new Border { Height = 4, Width = 48, CornerRadius = new CornerRadius(2), Background = PrismPalette.Solid(bar), HorizontalAlignment = HorizontalAlignment.Left }
+                            }
+                        }
+                    }, 1)
+                }
+            }
+        };
+
+        var card = new Border
+        {
+            Padding = new Thickness(6), CornerRadius = new CornerRadius(11),
+            Background = active ? P.AccentSofter : P.ControlBg,
+            BorderBrush = active ? P.AccentBorder : P.BorderSubtle,
+            BorderThickness = new Thickness(active ? 1.5 : 1),
+            Cursor = new Cursor(StandardCursorType.Hand),
+            Child = new StackPanel
+            {
+                Spacing = 6,
+                Children =
+                {
+                    mock,
+                    new TextBlock { Text = label, FontSize = 11.5, FontWeight = active ? FontWeight.SemiBold : FontWeight.Medium, Foreground = active ? P.TextPrimary : P.TextSecondary, HorizontalAlignment = HorizontalAlignment.Center }
+                }
+            }
+        };
+        card.PointerPressed += (_, _) =>
+        {
+            _vault.Update(v =>
+            {
+                v.Preferences.ThemeMode = mode == "light" ? "light" : "dark";
+                v.Preferences.MatteLowPowerMode = mode == "matte";
+            });
+            BuildShell();
+        };
+        return card;
     }
 
     // ------------------------------------------------------------------
-    // HELPERS
+    // ACTIONS & SHARED PRISM COMPONENT BUILDERS
     // ------------------------------------------------------------------
     private async Task ToggleConnectAsync()
     {
@@ -1553,102 +2406,310 @@ public sealed class MainWindow : Window
     private void ShowToast(string msg, bool error = false)
     {
         _toastText.Text = msg;
-        _toastBanner.BorderBrush = error ? RedBrush : AccentBrush;
-        _toastBanner.Background = error ? BrushOf("#3A1515") : BrushOf("#132238");
+        _toastText.Foreground = P.TextPrimary;
+        _toastBanner.Background = error ? (IsDark ? PrismPalette.Solid("#2C1418") : PrismPalette.Solid("#FEECEC")) : P.GlassTintStrong;
+        _toastBanner.BorderBrush = error ? P.Danger : P.GlassRim;
+        if (_toastBanner.Child is StackPanel sp && sp.Children.Count > 0)
+            sp.Children[0] = PrismIcons.Make(error ? "alert-circle" : "check-circle", 16, error ? P.Danger : P.Success);
         _toastBanner.IsVisible = true;
         _toastTimer?.Stop();
-        _toastTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4.5) };
+        _toastTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4.2) };
         _toastTimer.Tick += (_, _) => { _toastTimer.Stop(); _toastBanner.IsVisible = false; };
         _toastTimer.Start();
     }
 
-    private Border MakeCard(Control child, Thickness padding) => new()
+    private TextBlock SectionLabel(string text) => new()
     {
-        Padding = padding, CornerRadius = new CornerRadius(14),
-        Background = SurfaceBrush, BorderBrush = BorderGlassBrush, BorderThickness = new Thickness(1),
+        Text = text.ToUpperInvariant(),
+        FontSize = 10.5, FontWeight = FontWeight.SemiBold, LetterSpacing = 0.8,
+        Foreground = P.TextTertiary, Margin = new Thickness(2, 4, 2, -6)
+    };
+
+    private Border MakeRaisedCard(Control child, Thickness padding, double radius = 12) => new()
+    {
+        Padding = padding, CornerRadius = new CornerRadius(radius),
+        Background = P.SurfaceRaised, BorderBrush = P.BorderDefault, BorderThickness = new Thickness(1),
         Child = child
     };
 
-    private Control LabeledInput(string label, string value, Action<string> onChanged, bool isPass = false, bool multiline = false)
+    private Border MakeStatTile(string label, TextBlock valueTb) => new()
     {
-        var tb = new TextBox
+        Padding = new Thickness(12, 10), CornerRadius = new CornerRadius(10),
+        Background = P.SurfaceRaised, BorderBrush = P.BorderSubtle, BorderThickness = new Thickness(1),
+        Child = new StackPanel
         {
-            Text = value ?? "", AcceptsReturn = multiline, Height = multiline ? 90 : double.NaN,
-            PasswordChar = isPass ? '•' : '\0', Background = SurfaceAltBrush, Foreground = FgBrush,
-            CornerRadius = new CornerRadius(10)
-        };
-        tb.TextChanged += (_, _) => onChanged(tb.Text ?? "");
-        Control inputRow = tb;
-        if (isPass)
-        {
-            var eye = new Button { Content = "👁", Width = 34, Margin = new Thickness(4, 0, 0, 0), Background = SurfaceAltBrush, CornerRadius = new CornerRadius(10) };
-            eye.Click += (_, _) => tb.PasswordChar = tb.PasswordChar == '•' ? '\0' : '•';
-            var g = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
-            g.Children.Add(tb); Grid.SetColumn(eye, 1); g.Children.Add(eye);
-            inputRow = g;
+            Spacing = 3,
+            Children =
+            {
+                new TextBlock { Text = label, FontSize = 11, Foreground = P.TextTertiary },
+                valueTb
+            }
         }
-        return new StackPanel { Spacing = 3, Children = { new TextBlock { Text = label, FontSize = 11, Foreground = MutedBrush }, inputRow } };
+    };
+
+    private TextBlock StatValue(string text, bool mono = false) => new()
+    {
+        Text = text, FontSize = 14, FontWeight = FontWeight.SemiBold,
+        FontFamily = mono ? P.FontMono : P.FontUi, Foreground = P.TextPrimary,
+        TextTrimming = TextTrimming.CharacterEllipsis
+    };
+
+    private Border MakeProtocolTile(string colorHex, string shortCode, double size = 30)
+    {
+        var bg = PrismPalette.Alpha(colorHex, IsDark ? (byte)38 : (byte)28);
+        var ring = PrismPalette.Alpha(colorHex, IsDark ? (byte)70 : (byte)64);
+        var fg = IsDark ? PrismPalette.Solid(colorHex) : PrismPalette.Solid(colorHex);
+        return new Border
+        {
+            Width = size, Height = size, CornerRadius = new CornerRadius(size * 0.28),
+            Background = bg, BorderBrush = ring, BorderThickness = new Thickness(1),
+            Child = new TextBlock { Text = shortCode, FontSize = size >= 32 ? 10.5 : 9.5, FontWeight = FontWeight.Bold, FontFamily = P.FontUi, Foreground = fg, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }
+        };
     }
 
-    private Control MakeToggle(string label, bool initial, Action<bool> onChanged)
+    private Border MakeIconTile(string iconName, IBrush fg, IBrush bg, double size = 30) => new()
     {
-        var sw = new ToggleSwitch { IsChecked = initial, OnContent = "ON", OffContent = "OFF" };
-        sw.IsCheckedChanged += (_, _) => onChanged(sw.IsChecked == true);
-        var g = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
-        g.Children.Add(new TextBlock { Text = label, FontSize = 12.5, Foreground = FgBrush, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap });
-        Grid.SetColumn(sw, 1); g.Children.Add(sw);
-        return MakeCard(g, padding: new Thickness(12, 6));
+        Width = size, Height = size, CornerRadius = new CornerRadius(size * 0.28),
+        Background = bg, BorderBrush = P.BorderSubtle, BorderThickness = new Thickness(1),
+        Child = PrismIcons.Make(iconName, size * 0.54, fg)
+    };
+
+    private Control MakeSegmented((string key, string label)[] items, string activeKey, Action<string> onSelect)
+    {
+        var inner = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 };
+        foreach (var (key, label) in items)
+        {
+            var cap = key;
+            var active = key == activeKey;
+            var b = new Button
+            {
+                Height = 26, Padding = new Thickness(10, 0), CornerRadius = new CornerRadius(6),
+                Background = active ? P.SegmentedThumb : Brushes.Transparent,
+                BorderBrush = active ? P.BorderSubtle : Brushes.Transparent,
+                BorderThickness = new Thickness(active ? 1 : 0),
+                Cursor = new Cursor(StandardCursorType.Hand),
+                Content = new TextBlock { Text = label, FontSize = 11.5, FontWeight = FontWeight.Medium, Foreground = active ? P.TextPrimary : P.TextSecondary, VerticalAlignment = VerticalAlignment.Center }
+            };
+            b.Click += (_, _) => onSelect(cap);
+            inner.Children.Add(b);
+        }
+        return new Border
+        {
+            Padding = new Thickness(2), CornerRadius = new CornerRadius(8),
+            Background = P.ControlBg, BorderBrush = P.ControlBorder, BorderThickness = new Thickness(1),
+            Child = inner
+        };
+    }
+
+    private Button MakePillToggle(string text, bool active, Action onClick)
+    {
+        var b = new Button
+        {
+            Height = 30, Padding = new Thickness(10, 0), CornerRadius = new CornerRadius(8),
+            Background = active ? P.AccentSoft : P.ControlBg,
+            BorderBrush = active ? P.AccentBorder : P.ControlBorder,
+            BorderThickness = new Thickness(1),
+            Cursor = new Cursor(StandardCursorType.Hand),
+            Content = new StackPanel
+            {
+                Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center,
+                Children =
+                {
+                    PrismIcons.Make("sliders", 13, active ? P.Accent : P.TextSecondary),
+                    new TextBlock { Text = text, FontSize = 11.5, FontWeight = FontWeight.Medium, Foreground = active ? P.Accent : P.TextSecondary }
+                }
+            }
+        };
+        b.Click += (_, _) => onClick();
+        return b;
+    }
+
+    private Button MakeIconButton(string icon, double iconSize, Action onClick, double size = 30, double radius = 8, bool active = false, bool primaryAccent = false, string? tooltip = null)
+    {
+        var b = new Button
+        {
+            Width = size, Height = size, Padding = new Thickness(0), CornerRadius = new CornerRadius(radius),
+            Background = primaryAccent ? P.AccentSolid : active ? P.AccentSoft : Brushes.Transparent,
+            BorderBrush = active ? P.AccentBorder : Brushes.Transparent,
+            BorderThickness = new Thickness(active ? 1 : 0),
+            HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,
+            Cursor = new Cursor(StandardCursorType.Hand),
+            Content = PrismIcons.Make(icon, iconSize, primaryAccent ? P.AccentOnSolid : active ? P.Accent : P.TextSecondary)
+        };
+        if (tooltip != null) ToolTip.SetTip(b, tooltip);
+        b.PointerEntered += (_, _) => { if (!primaryAccent && !active) b.Background = P.StateHover; };
+        b.PointerExited += (_, _) => { if (!primaryAccent && !active) b.Background = Brushes.Transparent; };
+        b.Click += (_, _) => onClick();
+        return b;
+    }
+
+    private Button MakePrimaryButton(string text, string icon, Action onClick, double height = 32)
+    {
+        var b = new Button
+        {
+            Height = height, Padding = new Thickness(13, 0), CornerRadius = new CornerRadius(8),
+            Background = P.AccentSolid, BorderBrush = PrismPalette.Alpha("#FFFFFF", 42), BorderThickness = new Thickness(1),
+            Cursor = new Cursor(StandardCursorType.Hand),
+            Content = new StackPanel
+            {
+                Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center,
+                Children =
+                {
+                    PrismIcons.Make(icon, 14, P.AccentOnSolid, strokeWidth: 2),
+                    new TextBlock { Text = text, FontSize = 12.5, FontWeight = FontWeight.SemiBold, Foreground = P.AccentOnSolid, VerticalAlignment = VerticalAlignment.Center }
+                }
+            }
+        };
+        b.Click += (_, _) => onClick();
+        return b;
+    }
+
+    private Button MakeSubtleButton(string text, string icon, Action onClick)
+    {
+        var b = new Button
+        {
+            Height = 30, Padding = new Thickness(11, 0), CornerRadius = new CornerRadius(8),
+            Background = P.ControlBg, BorderBrush = P.ControlBorder, BorderThickness = new Thickness(1),
+            Cursor = new Cursor(StandardCursorType.Hand),
+            Content = new StackPanel
+            {
+                Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center,
+                Children =
+                {
+                    PrismIcons.Make(icon, 13, P.TextSecondary),
+                    new TextBlock { Text = text, FontSize = 12, FontWeight = FontWeight.Medium, Foreground = P.TextPrimary, VerticalAlignment = VerticalAlignment.Center }
+                }
+            }
+        };
+        b.PointerEntered += (_, _) => b.Background = P.ControlBgHover;
+        b.PointerExited += (_, _) => b.Background = P.ControlBg;
+        b.Click += (_, _) => onClick();
+        return b;
+    }
+
+    private Button MakeMenuRow(string text, string icon, Action onClick, bool highlight = false, bool danger = false)
+    {
+        var fg = danger ? P.Danger : highlight ? P.AccentOnSolid : P.TextPrimary;
+        var icFg = danger ? P.Danger : highlight ? P.AccentOnSolid : P.TextSecondary;
+        var b = new Button
+        {
+            Height = 36, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left,
+            Padding = new Thickness(12, 0), CornerRadius = new CornerRadius(8),
+            Background = danger ? P.DangerSoft : highlight ? P.AccentSolid : Brushes.Transparent,
+            BorderBrush = danger ? PrismPalette.Alpha("#FF6B6B", 64) : Brushes.Transparent,
+            BorderThickness = new Thickness(danger ? 1 : 0),
+            Cursor = new Cursor(StandardCursorType.Hand),
+            Content = new StackPanel
+            {
+                Orientation = Orientation.Horizontal, Spacing = 10, VerticalAlignment = VerticalAlignment.Center,
+                Children =
+                {
+                    PrismIcons.Make(icon, 15, icFg),
+                    new TextBlock { Text = text, FontSize = 12.5, FontWeight = highlight ? FontWeight.SemiBold : FontWeight.Medium, Foreground = fg, VerticalAlignment = VerticalAlignment.Center }
+                }
+            }
+        };
+        b.PointerEntered += (_, _) => { if (!highlight && !danger) b.Background = P.StateHover; };
+        b.PointerExited += (_, _) => { if (!highlight && !danger) b.Background = Brushes.Transparent; };
+        b.Click += (_, _) => onClick();
+        return b;
     }
 
     private Button MakeChip(string text, bool active, Action onClick)
     {
         var b = new Button
         {
-            Content = text, Padding = new Thickness(10, 6), CornerRadius = new CornerRadius(10), FontSize = 11.5,
-            Background = active ? BrushOf("#1E3A5F") : SurfaceAltBrush,
-            BorderBrush = active ? AccentBrush : BorderGlassBrush, BorderThickness = new Thickness(1),
-            Foreground = active ? Brushes.White : FgBrush
+            Height = 28, Padding = new Thickness(11, 0), CornerRadius = new CornerRadius(7),
+            Background = active ? P.AccentSoft : P.ControlBg,
+            BorderBrush = active ? P.AccentBorder : P.ControlBorder, BorderThickness = new Thickness(1),
+            Cursor = new Cursor(StandardCursorType.Hand),
+            Content = new TextBlock { Text = text, FontSize = 11.5, FontWeight = FontWeight.Medium, Foreground = active ? P.Accent : P.TextSecondary, VerticalAlignment = VerticalAlignment.Center }
         };
-        b.Click += (_, _) => onClick();
-        return b;
-    }
-
-    private Button MakeRowButton(string text, Action onClick, bool highlight = false, bool danger = false)
-    {
-        var b = new Button
-        {
-            Content = text, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left,
-            Padding = new Thickness(12, 9), CornerRadius = new CornerRadius(11), FontSize = 12.5,
-            Background = danger ? BrushOf("#3B1515") : highlight ? BrushOf("#1D4ED8") : SurfaceAltBrush,
-            BorderBrush = danger ? RedBrush : highlight ? AccentBrush : BorderGlassBrush, BorderThickness = new Thickness(1),
-            Foreground = Brushes.White
-        };
-        b.Click += (_, _) => onClick();
-        return b;
-    }
-
-    private Button MakeAccentButton(string text, Action onClick)
-    {
-        var b = new Button { Content = text, Padding = new Thickness(16, 8), CornerRadius = new CornerRadius(11), Background = AccentBrush, Foreground = Brushes.White, FontWeight = FontWeight.SemiBold };
-        b.Click += (_, _) => onClick();
-        return b;
-    }
-
-    private Button MakeSecondaryButton(string text, Action onClick)
-    {
-        var b = new Button { Content = text, Padding = new Thickness(12, 7), CornerRadius = new CornerRadius(11), Background = SurfaceAltBrush, BorderBrush = BorderGlassBrush, BorderThickness = new Thickness(1), Foreground = FgBrush, FontSize = 12 };
         b.Click += (_, _) => onClick();
         return b;
     }
 
     private Button MakeDangerButton(string text, Action onClick)
     {
-        var b = new Button { Content = text, Padding = new Thickness(12, 7), CornerRadius = new CornerRadius(11), Background = BrushOf("#7F1D1D"), BorderBrush = RedBrush, BorderThickness = new Thickness(1), Foreground = Brushes.White, FontSize = 12 };
+        var b = new Button
+        {
+            Height = 30, Padding = new Thickness(12, 0), CornerRadius = new CornerRadius(8),
+            Background = P.DangerSoft, BorderBrush = P.Danger, BorderThickness = new Thickness(1),
+            Cursor = new Cursor(StandardCursorType.Hand),
+            Content = new TextBlock { Text = text, FontSize = 12, FontWeight = FontWeight.Medium, Foreground = P.Danger, VerticalAlignment = VerticalAlignment.Center }
+        };
         b.Click += (_, _) => onClick();
         return b;
     }
 
+    private Control LabeledInput(string label, string value, Action<string> onChanged, bool isPass = false, bool multiline = false, bool mono = false)
+    {
+        var tb = new TextBox
+        {
+            Text = value ?? "", AcceptsReturn = multiline, Height = multiline ? 88 : 32,
+            PasswordChar = isPass ? '•' : '\0', Background = P.InputBg, Foreground = P.TextPrimary,
+            BorderBrush = P.InputBorder, FontFamily = mono ? P.FontMono : P.FontUi,
+            FontSize = 12.5, CornerRadius = new CornerRadius(8), VerticalContentAlignment = multiline ? VerticalAlignment.Top : VerticalAlignment.Center
+        };
+        tb.TextChanged += (_, _) => onChanged(tb.Text ?? "");
+        Control inputRow = tb;
+        if (isPass)
+        {
+            var eye = MakeIconButton("eye", 15, () => tb.PasswordChar = tb.PasswordChar == '•' ? '\0' : '•', size: 32, radius: 8);
+            eye.Margin = new Thickness(5, 0, 0, 0);
+            var g = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+            g.Children.Add(tb); SetCol(eye, 1); g.Children.Add(eye);
+            inputRow = g;
+        }
+        return new StackPanel { Spacing = 4, Children = { new TextBlock { Text = label, FontSize = 11.5, FontWeight = FontWeight.Medium, Foreground = P.TextSecondary }, inputRow } };
+    }
+
+    private Control MakeToggleRow(string label, bool initial, Action<bool> onChanged) =>
+        MakeRaisedCard(MakeInlineToggleRow(label, initial, onChanged), padding: new Thickness(12, 8), radius: 9);
+
+    private Control MakePrismSwitch(bool initial, Action<bool> onChanged)
+    {
+        var isOn = initial;
+        var knob = new Border
+        {
+            Width = 13, Height = 13, CornerRadius = new CornerRadius(7),
+            Background = Brushes.White,
+            HorizontalAlignment = isOn ? HorizontalAlignment.Right : HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(2, 0),
+            BoxShadow = new BoxShadows(new BoxShadow { Blur = 4, OffsetY = 1, Color = Color.FromArgb(80, 0, 0, 0) })
+        };
+        var track = new Border
+        {
+            Width = 34, Height = 19, CornerRadius = new CornerRadius(10),
+            Background = isOn ? P.AccentSolid : (IsDark ? PrismPalette.Alpha("#FFFFFF", 44) : PrismPalette.Alpha("#101428", 46)),
+            BorderBrush = P.BorderSubtle, BorderThickness = new Thickness(1),
+            VerticalAlignment = VerticalAlignment.Center,
+            Cursor = new Cursor(StandardCursorType.Hand),
+            Child = knob
+        };
+        track.PointerPressed += (_, e) =>
+        {
+            e.Handled = true;
+            isOn = !isOn;
+            track.Background = isOn ? P.AccentSolid : (IsDark ? PrismPalette.Alpha("#FFFFFF", 44) : PrismPalette.Alpha("#101428", 46));
+            knob.HorizontalAlignment = isOn ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+            onChanged(isOn);
+        };
+        return track;
+    }
+
+    private Control MakeInlineToggleRow(string label, bool initial, Action<bool> onChanged)
+    {
+        var sw = MakePrismSwitch(initial, onChanged);
+        var g = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        g.Children.Add(new TextBlock { Text = label, FontSize = 12.5, FontWeight = FontWeight.Medium, Foreground = P.TextPrimary, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 10, 0) });
+        g.Children.Add(SetCol(sw, 1));
+        return g;
+    }
+
     private static Control SetDock(Control c, Dock d) { DockPanel.SetDock(c, d); return c; }
     private static Control SetCol(Control c, int col) { Grid.SetColumn(c, col); return c; }
-    private static SolidColorBrush BrushOf(string hex) => new(Color.Parse(hex));
+    private static Control SetRow(Control c, int row) { Grid.SetRow(c, row); return c; }
+    private static Control WithMargin(Control c, double l, double t, double r, double b) { c.Margin = new Thickness(l, t, r, b); return c; }
 }
