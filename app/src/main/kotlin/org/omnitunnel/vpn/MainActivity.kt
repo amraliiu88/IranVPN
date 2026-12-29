@@ -118,6 +118,7 @@ class MainActivity : ComponentActivity() {
             val speedServers by vm.speedTestServers.collectAsState()
             val selectedSpeedServer by vm.selectedSpeedServer.collectAsState()
             val locatingSpeedServers by vm.locatingSpeedServers.collectAsState()
+            val speedTestDirectRoute by vm.speedTestDirectRoute.collectAsState()
 
             val cm = remember { getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager }
             val isMeteredNetwork = remember(stats.networkLabel, phase) {
@@ -232,7 +233,11 @@ class MainActivity : ComponentActivity() {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                     ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
                 ) {
-                    notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    val permPrefs = getSharedPreferences("iranvpn_perms", Context.MODE_PRIVATE)
+                    if (!permPrefs.getBoolean("asked_notif_once", false)) {
+                        permPrefs.edit().putBoolean("asked_notif_once", true).apply()
+                        notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
                 }
                 val prep = vm.prepareVpnPermissionIntent()
                 if (prep != null && p.protocol.isConnectable) {
@@ -371,6 +376,8 @@ class MainActivity : ComponentActivity() {
                                             selectedServer = selectedSpeedServer,
                                             locatingServers = locatingSpeedServers,
                                             isMeteredNetwork = isMeteredNetwork,
+                                            directRouteRequested = speedTestDirectRoute,
+                                            onSetDirectRoute = vm::setSpeedTestDirectRoute,
                                             onDiscoverServers = vm::discoverSpeedServers,
                                             onSelectServer = vm::selectSpeedServer,
                                             onSetCustomServer = vm::setCustomSpeedServer,

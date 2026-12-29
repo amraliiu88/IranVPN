@@ -24,7 +24,7 @@ public sealed class AmbientCanvasControl : Control
         var p = Palette;
         if (p == null)
         {
-            ctx.FillRectangle(Brushes.Black, new Rect(0, 0, w, h));
+            ctx.FillRectangle(new SolidColorBrush(Color.Parse("#07080B")), new Rect(0, 0, w, h));
             return;
         }
 

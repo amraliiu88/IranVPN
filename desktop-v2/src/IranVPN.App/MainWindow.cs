@@ -63,6 +63,7 @@ public sealed class MainWindow : Window
 
     private string _activeTab = "home";
     private string _searchQuery = "";
+    private bool _searchExpanded;
     private string _sortMode = "recent"; // ping | name | proto | recent
     private string _filterMode = "all";  // all | healthy | fav
     private bool _multiSelectMode;
@@ -70,6 +71,10 @@ public sealed class MainWindow : Window
     private CancellationTokenSource? _pingAllCts;
     private string _pingAllStatus = "";
     private string _selectedSpeedServer = "auto";
+    private bool _speedAdvancedMode;
+    private bool _speedDirectRoute;
+    private double? _lastMeasuredJitter;
+    private double? _lastMeasuredLoss;
     private bool _lastWide = true;
 
     // Live Home & chrome controls
@@ -223,8 +228,10 @@ public sealed class MainWindow : Window
 
         if (e.Key == Key.K)
         {
-            if (_activeTab != "configs") { _activeTab = "configs"; BuildShell(); }
-            _globalSearchBox?.Focus();
+            _searchExpanded = true;
+            if (_activeTab != "configs") _activeTab = "configs";
+            BuildShell();
+            Dispatcher.UIThread.Post(() => _globalSearchBox?.Focus());
             e.Handled = true;
         }
         else if (e.Key == Key.N)
@@ -730,7 +737,7 @@ public sealed class MainWindow : Window
     }
 
     // ------------------------------------------------------------------
-    // MINIMAL TOP TOOLBAR (PRISM rhythm: 1 primary CTA + sleek search)
+    // MINIMAL TOP TOOLBAR (PRISM rhythm: calm chrome, search icon in Configs)
     // ------------------------------------------------------------------
     private Control BuildTopToolbar(bool wide)
     {
@@ -738,91 +745,53 @@ public sealed class MainWindow : Window
 
         if (wide)
         {
-            var primary = MakePrimaryButton(
-                S.AddConfig, "plus", OpenFamilyPickerModal, height: 32);
-            primary.VerticalAlignment = VerticalAlignment.Center;
-            g.Children.Add(primary);
+            var titleLbl = new TextBlock
+            {
+                Text = _activeTab switch { "configs" => S.TabConfigs, "speed" => S.TabSpeed, "settings" => S.TabSettings, _ => S.AppName },
+                FontSize = 13.5, FontWeight = FontWeight.SemiBold, Foreground = P.TextSecondary,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            g.Children.Add(titleLbl);
         }
         else
         {
             g.Children.Add(BuildBrandHeader(compact: true));
         }
 
-        // Sleek rounded search box with subtle Ctrl+K keycap (jumps directly into Configs)
-        var searchIcon = PrismIcons.Make("search", 14, P.TextTertiary);
-        _globalSearchBox = new TextBox
-        {
-            Text = _searchQuery,
-            Watermark = S.SearchPlaceholder,
-            BorderThickness = new Thickness(0),
-            Background = Brushes.Transparent,
-            Foreground = P.TextPrimary,
-            FontSize = 12.5,
-            VerticalContentAlignment = VerticalAlignment.Center,
-            Padding = new Thickness(0),
-            MinWidth = wide ? 170 : 90
-        };
-        _globalSearchBox.TextChanged += (_, _) =>
-        {
-            _searchQuery = _globalSearchBox.Text ?? "";
-            if (_activeTab != "configs" && !string.IsNullOrEmpty(_searchQuery))
-            {
-                _activeTab = "configs";
-                BuildShell();
-            }
-            else if (_activeTab == "configs")
-            {
-                PopulateConfigsList();
-            }
-        };
-
-        var kbd = new Border
-        {
-            IsVisible = wide,
-            Padding = new Thickness(5, 2), CornerRadius = new CornerRadius(5),
-            Background = P.ControlBg, BorderBrush = P.BorderDefault, BorderThickness = new Thickness(1),
-            VerticalAlignment = VerticalAlignment.Center,
-            Child = new TextBlock { Text = "Ctrl K", FontSize = 9.5, FontWeight = FontWeight.Medium, Foreground = P.TextTertiary }
-        };
-
-        var searchShell = new Border
-        {
-            Height = 32,
-            CornerRadius = new CornerRadius(8),
-            Background = P.InputBg,
-            BorderBrush = P.InputBorder,
-            BorderThickness = new Thickness(1),
-            Padding = new Thickness(9, 0, 6, 0),
-            VerticalAlignment = VerticalAlignment.Center,
-            Child = new Grid
-            {
-                ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"),
-                Children =
-                {
-                    searchIcon,
-                    SetCol(new Border { Margin = new Thickness(7, 0, 6, 0), Child = _globalSearchBox }, 1),
-                    SetCol(kbd, 2)
-                }
-            }
-        };
-
         var rightCluster = new StackPanel
         {
-            Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center,
-            Children = { searchShell }
+            Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center
         };
         if (wide)
         {
-            var advPill = MakePillToggle(S.IsRtl ? "پیشرفته" : "Advanced", IsAdv, () =>
+            rightCluster.Children.Add(MakeIconButton("search", 15, () =>
+            {
+                _searchExpanded = true;
+                if (_activeTab != "configs") _activeTab = "configs";
+                BuildShell();
+                Dispatcher.UIThread.Post(() => _globalSearchBox?.Focus());
+            }, size: 30, radius: 8, tooltip: S.SearchPlaceholder + " (Ctrl+K)"));
+
+            rightCluster.Children.Add(MakePillToggle(S.IsRtl ? "پیشرفته" : "Advanced", IsAdv, () =>
             {
                 _ui.AdvancedUiMode = !_ui.AdvancedUiMode;
                 _ui.Save();
                 BuildShell();
-            });
-            rightCluster.Children.Add(advPill);
+            }));
+            rightCluster.Children.Add(MakePrimaryButton(S.AddConfig, "plus", OpenFamilyPickerModal, height: 30));
         }
         else
         {
+            if (_activeTab == "configs")
+            {
+                rightCluster.Children.Add(MakeIconButton("search", 15, () =>
+                {
+                    _searchExpanded = !_searchExpanded;
+                    if (!_searchExpanded) _searchQuery = "";
+                    RenderActiveTab();
+                    if (_searchExpanded) Dispatcher.UIThread.Post(() => _globalSearchBox?.Focus());
+                }, size: 32, radius: 8, tooltip: S.SearchPlaceholder));
+            }
             rightCluster.Children.Add(MakeIconButton("plus", 16, OpenFamilyPickerModal, size: 32, radius: 8, primaryAccent: true));
         }
 
@@ -1215,6 +1184,14 @@ public sealed class MainWindow : Window
             RenderActiveTab();
         }, size: 30, radius: 8, tooltip: IsCompact ? "Comfortable" : "Compact");
 
+        var searchToggleBtn = MakeIconButton("search", 15, () =>
+        {
+            _searchExpanded = !_searchExpanded;
+            if (!_searchExpanded && !string.IsNullOrEmpty(_searchQuery)) _searchQuery = "";
+            RenderActiveTab();
+            if (_searchExpanded) Dispatcher.UIThread.Post(() => _globalSearchBox?.Focus());
+        }, size: 30, radius: 8, tooltip: S.SearchPlaceholder);
+
         var pingBtn = MakeSubtleButton(S.PingAll, "bolt", StartPingAll);
         var manageBtn = MakeIconButton("menu", 16, OpenManageAllModal, size: 30, radius: 8, tooltip: S.MenuTitle);
         var addBtn = MakePrimaryButton(S.IsRtl ? "افزودن" : "Add", "plus", OpenFamilyPickerModal, height: 30);
@@ -1226,10 +1203,13 @@ public sealed class MainWindow : Window
             controlsRow.Children.Add(densityBtn);
             controlsRow.Children.Add(pingBtn);
             controlsRow.Children.Add(manageBtn);
+            controlsRow.Children.Add(searchToggleBtn);
+            controlsRow.Children.Add(addBtn);
         }
         else
         {
             controlsRow.Children.Add(manageBtn);
+            controlsRow.Children.Add(searchToggleBtn);
             controlsRow.Children.Add(addBtn);
         }
 
@@ -1246,21 +1226,107 @@ public sealed class MainWindow : Window
             headerStack.Children.Add(subBar);
         }
 
+        if (_searchExpanded || !string.IsNullOrEmpty(_searchQuery))
+        {
+            _globalSearchBox = new TextBox
+            {
+                Text = _searchQuery,
+                Watermark = S.IsRtl ? "جست‌وجو نام، پروتکل یا سرور..." : "Search name, protocol, or server...",
+                BorderThickness = new Thickness(0),
+                Background = Brushes.Transparent,
+                Foreground = P.TextPrimary,
+                FontSize = 12.5,
+                VerticalContentAlignment = VerticalAlignment.Center,
+                Padding = new Thickness(0)
+            };
+            _globalSearchBox.TextChanged += (_, _) =>
+            {
+                _searchQuery = _globalSearchBox.Text ?? "";
+                PopulateConfigsList();
+            };
+            var clearBtn = MakeIconButton("x", 13, () =>
+            {
+                _searchQuery = "";
+                _searchExpanded = false;
+                RenderActiveTab();
+            }, size: 24, radius: 6);
+            headerStack.Children.Add(new Border
+            {
+                Height = 34, CornerRadius = new CornerRadius(9),
+                Background = P.InputBg, BorderBrush = P.InputBorder, BorderThickness = new Thickness(1),
+                Padding = new Thickness(10, 0, 6, 0),
+                Child = new Grid
+                {
+                    ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"),
+                    Children =
+                    {
+                        PrismIcons.Make("search", 14, P.TextTertiary),
+                        SetCol(new Border { Margin = new Thickness(8, 0, 6, 0), Child = _globalSearchBox }, 1),
+                        SetCol(clearBtn, 2)
+                    }
+                }
+            });
+        }
+
         _pingProgressText = new TextBlock { Text = _pingAllStatus, FontSize = 11.5, Foreground = P.Info, IsVisible = !string.IsNullOrEmpty(_pingAllStatus) };
         headerStack.Children.Add(_pingProgressText);
 
         if (_multiSelectMode)
         {
-            var bulkBar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-            bulkBar.Children.Add(MakeDangerButton($"Delete Selected ({_selectedIds.Count})", () =>
+            var bulkRow = new WrapPanel { Orientation = Orientation.Horizontal, ItemHeight = 30 };
+            void AddBulk(Control c) { c.Margin = new Thickness(0, 0, 6, 4); bulkRow.Children.Add(c); }
+            AddBulk(new Border
             {
-                _vault.Update(v => v.Profiles.RemoveAll(x => _selectedIds.Contains(x.Id)));
-                _selectedIds.Clear();
-                _multiSelectMode = false;
-                BuildShell();
+                Padding = new Thickness(9, 4), CornerRadius = new CornerRadius(7), Background = P.AccentSoft,
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = new TextBlock { Text = S.IsRtl ? $"انتخاب شده: {_selectedIds.Count}" : $"Selected: {_selectedIds.Count}", FontSize = 11.5, FontWeight = FontWeight.SemiBold, Foreground = P.Accent }
+            });
+            AddBulk(MakeSubtleButton(S.IsRtl ? "انتخاب همه" : "Select All", "check-circle", () =>
+            {
+                foreach (var p in _vault.Data.Profiles) _selectedIds.Add(p.Id);
+                RenderActiveTab();
             }));
-            bulkBar.Children.Add(MakeSubtleButton(S.Cancel, "x", () => { _selectedIds.Clear(); _multiSelectMode = false; BuildShell(); }));
-            headerStack.Children.Add(bulkBar);
+            AddBulk(MakeSubtleButton(S.IsRtl ? "پاک‌کردن انتخاب" : "Clear", "x", () =>
+            {
+                _selectedIds.Clear();
+                RenderActiveTab();
+            }));
+            AddBulk(MakeSubtleButton(S.IsRtl ? "پینگ انتخابی‌ها" : "Ping Selected", "bolt", () =>
+            {
+                var targets = _vault.Data.Profiles.Where(p => _selectedIds.Contains(p.Id)).ToList();
+                if (targets.Count == 0) { ShowToast(S.IsRtl ? "کانفیگی انتخاب نشده است." : "No configs selected.", true); return; }
+                StartPingTargets(targets);
+            }));
+            AddBulk(MakeSubtleButton(S.RemoveDuplicates, "copy", OpenRemoveDuplicatesModal));
+            AddBulk(MakeDangerButton(S.IsRtl ? $"حذف ({_selectedIds.Count})" : $"Delete ({_selectedIds.Count})", () =>
+            {
+                if (_selectedIds.Count == 0) { ShowToast(S.IsRtl ? "کانفیگی انتخاب نشده است." : "No configs selected.", true); return; }
+                var count = _selectedIds.Count;
+                var body = new StackPanel { Spacing = 10 };
+                body.Children.Add(new TextBlock
+                {
+                    Text = S.IsRtl ? $"آیا از حذف {count} کانفیگ انتخاب‌شده مطمئن هستید؟" : $"Delete {count} selected config(s)? This cannot be undone.",
+                    Foreground = P.TextPrimary, TextWrapping = TextWrapping.Wrap
+                });
+                body.Children.Add(MakeDangerButton(S.IsRtl ? "تأیید حذف" : "Confirm Delete", () =>
+                {
+                    var ids = _selectedIds.ToHashSet();
+                    _vault.Update(v =>
+                    {
+                        v.Profiles.RemoveAll(x => ids.Contains(x.Id));
+                        if (ids.Contains(v.Preferences.SelectedProfileId))
+                            v.Preferences.SelectedProfileId = v.Profiles.FirstOrDefault()?.Id ?? "";
+                    });
+                    _selectedIds.Clear();
+                    _multiSelectMode = false;
+                    CloseModal();
+                    BuildShell();
+                    ShowToast(S.IsRtl ? $"{count} کانفیگ حذف شد." : $"Deleted {count} config(s).");
+                }));
+                ShowModal(S.IsRtl ? "حذف گروهی" : "Delete Selected", body);
+            }));
+            AddBulk(MakeSubtleButton(S.Cancel, "x", () => { _selectedIds.Clear(); _multiSelectMode = false; RenderActiveTab(); }));
+            headerStack.Children.Add(bulkRow);
         }
 
         headerStack.Children.Add(new Border { Height = 1, Background = P.Divider });
@@ -1342,7 +1408,12 @@ public sealed class MainWindow : Window
         if (_multiSelectMode)
         {
             var cb = new CheckBox { IsChecked = _selectedIds.Contains(prof.Id), VerticalAlignment = VerticalAlignment.Center };
-            cb.IsCheckedChanged += (_, _) => { if (cb.IsChecked == true) _selectedIds.Add(prof.Id); else _selectedIds.Remove(prof.Id); };
+            cb.IsCheckedChanged += (_, _) =>
+            {
+                if (cb.IsChecked == true) _selectedIds.Add(prof.Id);
+                else _selectedIds.Remove(prof.Id);
+                RenderActiveTab();
+            };
             lead = cb;
         }
 
@@ -1390,22 +1461,60 @@ public sealed class MainWindow : Window
             MinHeight = IsCompact ? 34 : 50,
             Padding = new Thickness(IsCompact ? 10 : 12, IsCompact ? 4 : 8),
             CornerRadius = new CornerRadius(8),
-            Background = isSelected ? P.StateSelected : (IsCompact ? Brushes.Transparent : P.SurfaceRaised),
-            BorderBrush = isSelected ? P.StateSelectedBorder : (IsCompact ? Brushes.Transparent : P.BorderSubtle),
+            Background = (_multiSelectMode ? _selectedIds.Contains(prof.Id) : isSelected) ? P.StateSelected : (IsCompact ? Brushes.Transparent : P.SurfaceRaised),
+            BorderBrush = (_multiSelectMode ? _selectedIds.Contains(prof.Id) : isSelected) ? P.StateSelectedBorder : (IsCompact ? Brushes.Transparent : P.BorderSubtle),
             BorderThickness = new Thickness(1),
             Cursor = new Cursor(StandardCursorType.Hand),
             Child = rowGrid
         };
-        card.PointerEntered += (_, _) => { if (!isSelected) card.Background = P.StateHover; };
-        card.PointerExited += (_, _) => { if (!isSelected) card.Background = IsCompact ? Brushes.Transparent : P.SurfaceRaised; };
+        card.PointerEntered += (_, _) => { if (!isSelected && !(_multiSelectMode && _selectedIds.Contains(prof.Id))) card.Background = P.StateHover; };
+        card.PointerExited += (_, _) => { if (!isSelected && !(_multiSelectMode && _selectedIds.Contains(prof.Id))) card.Background = IsCompact ? Brushes.Transparent : P.SurfaceRaised; };
         card.PointerPressed += (_, e) =>
         {
             if (e.Source == menuBtn) return;
+            if (_multiSelectMode)
+            {
+                if (!_selectedIds.Add(prof.Id)) _selectedIds.Remove(prof.Id);
+                RenderActiveTab();
+                return;
+            }
             _vault.Update(v => v.Preferences.SelectedProfileId = prof.Id);
             PopulateConfigsList();
             UpdateHomeLive(_supervisor.Snapshot);
         };
         return card;
+    }
+
+    private void OpenRemoveDuplicatesModal()
+    {
+        var dups = ConfigParser.FindDuplicates(_vault.Data.Profiles);
+        if (dups.Count == 0) { ShowToast(S.IsRtl ? "کانفیگ تکراری پیدا نشد." : "No duplicate configs found."); return; }
+        var body = new StackPanel { Spacing = 10 };
+        body.Children.Add(new TextBlock
+        {
+            Text = S.IsRtl ? $"{dups.Count} کانفیگ تکراری شناسایی شد:" : $"Found {dups.Count} duplicate config(s):",
+            Foreground = P.TextPrimary
+        });
+        body.Children.Add(new TextBlock
+        {
+            Text = string.Join("\n", dups.Take(10).Select(d => $"• {d.Name} ({d.Protocol})")),
+            Foreground = P.TextSecondary, FontSize = 12, FontFamily = P.FontMono
+        });
+        body.Children.Add(MakeDangerButton(S.IsRtl ? "تأیید حذف تکراری‌ها" : "Confirm Delete Duplicates", () =>
+        {
+            var ids = dups.Select(x => x.Id).ToHashSet();
+            _vault.Update(v =>
+            {
+                v.Profiles.RemoveAll(x => ids.Contains(x.Id));
+                if (ids.Contains(v.Preferences.SelectedProfileId))
+                    v.Preferences.SelectedProfileId = v.Profiles.FirstOrDefault()?.Id ?? "";
+            });
+            _selectedIds.ExceptWith(ids);
+            CloseModal();
+            RenderActiveTab();
+            ShowToast(S.IsRtl ? $"{dups.Count} مورد تکراری حذف شد." : $"Removed {dups.Count} duplicate(s).");
+        }));
+        ShowModal(S.RemoveDuplicates, body);
     }
 
     private void OpenManageAllModal()
@@ -1425,35 +1534,23 @@ public sealed class MainWindow : Window
             _sortMode = _sortMode switch { "recent" => "ping", "ping" => "name", "name" => "proto", _ => "recent" };
             CloseModal(); PopulateConfigsList(); ShowToast($"Sort: {_sortMode}");
         }));
-        sp.Children.Add(MakeMenuRow("Multi-Select / Bulk Delete", "list", () => { _multiSelectMode = !_multiSelectMode; _selectedIds.Clear(); CloseModal(); BuildShell(); }));
+        sp.Children.Add(MakeMenuRow(S.IsRtl ? "انتخاب گروهی" : "Multi-Select / Bulk Actions", "list", () => { _multiSelectMode = !_multiSelectMode; _selectedIds.Clear(); CloseModal(); RenderActiveTab(); }));
         sp.Children.Add(new Border { Height = 1, Background = P.Divider, Margin = new Thickness(0, 4) });
+        sp.Children.Add(MakeMenuRow(S.IsRtl ? $"مدیریت اشتراک‌ها ({_vault.Data.Subscriptions.Count})" : $"Manage Subscriptions ({_vault.Data.Subscriptions.Count})", "link", OpenSubscriptionsModal));
         sp.Children.Add(MakeMenuRow(S.RefreshSubs, "refresh", async () => { CloseModal(); await RefreshSubscriptionsAsync(); }));
         sp.Children.Add(MakeMenuRow(S.BackupExport, "download", async () => { CloseModal(); await ExportBackupAsync(); }));
         sp.Children.Add(MakeMenuRow(S.RestoreImport, "upload", async () => { CloseModal(); await RestoreBackupAsync(); }));
-        sp.Children.Add(MakeMenuRow(S.RemoveDuplicates, "trash", () =>
-        {
-            var dups = ConfigParser.FindDuplicates(_vault.Data.Profiles);
-            if (dups.Count == 0) { CloseModal(); ShowToast("No duplicate configs found."); return; }
-            var body = new StackPanel { Spacing = 10 };
-            body.Children.Add(new TextBlock { Text = $"Found {dups.Count} duplicate config(s):", Foreground = P.TextPrimary });
-            body.Children.Add(new TextBlock { Text = string.Join("\n", dups.Take(8).Select(d => $"• {d.Name} ({d.Protocol})")), Foreground = P.TextSecondary, FontSize = 12, FontFamily = P.FontMono });
-            body.Children.Add(MakeDangerButton("Confirm Delete Duplicates", () =>
-            {
-                var ids = dups.Select(x => x.Id).ToHashSet();
-                _vault.Update(v => v.Profiles.RemoveAll(x => ids.Contains(x.Id)));
-                CloseModal(); PopulateConfigsList(); ShowToast($"Removed {dups.Count} duplicate(s).");
-            }));
-            ShowModal(S.RemoveDuplicates, body);
-        }));
+        sp.Children.Add(MakeMenuRow(S.RemoveDuplicates, "trash", OpenRemoveDuplicatesModal));
         ShowModal(S.MenuTitle, sp);
     }
 
-    private void StartPingAll()
+    private void StartPingAll() => StartPingTargets(_vault.Data.Profiles.ToList());
+
+    private void StartPingTargets(List<VpnProfile> list)
     {
         _pingAllCts?.Cancel();
         _pingAllCts = new CancellationTokenSource();
         var ct = _pingAllCts.Token;
-        var list = _vault.Data.Profiles.ToList();
         if (list.Count == 0) return;
 
         _ = Task.Run(async () =>
@@ -1483,7 +1580,7 @@ public sealed class MainWindow : Window
                 _pingAllStatus = "";
                 if (_pingProgressText != null) _pingProgressText.IsVisible = false;
                 _pingAllCts = null;
-                ShowToast("Ping All finished.");
+                ShowToast($"Ping finished ({list.Count} server(s)).");
             });
         }, ct);
     }
@@ -1626,6 +1723,9 @@ public sealed class MainWindow : Window
         var report = ConfigParser.ParseBatch(raw, _vault.Data.Profiles);
         var added = 0;
         var incomplete = new Queue<ImportItem>();
+        var subUrls = string.IsNullOrEmpty(subId)
+            ? report.Items.Where(x => x.Status == "SUBSCRIPTION_URL").Select(x => x.RawSnippet.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList()
+            : [];
 
         _vault.Update(v =>
         {
@@ -1653,6 +1753,14 @@ public sealed class MainWindow : Window
 
         PopulateConfigsList();
         UpdateHomeLive(_supervisor.Snapshot);
+
+        if (subUrls.Count > 0)
+        {
+            _ = FetchAndImportSubscriptionUrlsAsync(subUrls);
+            if (added == 0 && incomplete.Count == 0 && report.Invalid == 0 && report.Incompatible == 0 && report.Duplicates == 0)
+                return 0;
+        }
+
         if (incomplete.Count > 0)
         {
             PromptNextIncomplete(incomplete, added, report);
@@ -1661,6 +1769,51 @@ public sealed class MainWindow : Window
         var reasonHint = report.Items.FirstOrDefault(x => x.Status is "INVALID" or "INCOMPATIBLE")?.Reason;
         ShowToast($"Imported: {added} · Dup: {report.Duplicates} · Invalid: {report.Invalid + report.Incompatible}" + (reasonHint != null ? $" ({reasonHint})" : ""), added == 0 && (report.Invalid + report.Incompatible > 0));
         return added;
+    }
+
+    private async Task FetchAndImportSubscriptionUrlsAsync(List<string> urls)
+    {
+        foreach (var url in urls)
+        {
+            Dispatcher.UIThread.Post(() => ShowToast(S.IsRtl ? "در حال دریافت اشتراک از لینک..." : "Fetching subscription URL..."));
+            try
+            {
+                var fetched = await ConfigParser.FetchSubscriptionAsync(url);
+                SubscriptionItem? sub = null;
+                _vault.Update(v =>
+                {
+                    sub = v.Subscriptions.FirstOrDefault(s => s.Url.Equals(url, StringComparison.OrdinalIgnoreCase));
+                    if (sub == null)
+                    {
+                        sub = new SubscriptionItem
+                        {
+                            Name = string.IsNullOrWhiteSpace(fetched.Title) ? "Subscription" : fetched.Title,
+                            Url = url,
+                            LastUpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
+                        };
+                        v.Subscriptions.Add(sub);
+                    }
+                    else
+                    {
+                        sub.LastUpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                        sub.LastError = "";
+                    }
+                });
+                Dispatcher.UIThread.Post(() =>
+                {
+                    var count = HandleBatchImport(fetched.Body, sub!.Id, fetched);
+                    _vault.Update(v =>
+                    {
+                        var target = v.Subscriptions.FirstOrDefault(s => s.Id == sub.Id);
+                        if (target != null) target.LastCount = count;
+                    });
+                });
+            }
+            catch (Exception ex)
+            {
+                Dispatcher.UIThread.Post(() => ShowToast($"Subscription fetch failed: {ex.Message}", true));
+            }
+        }
     }
 
     private void PromptNextIncomplete(Queue<ImportItem> queue, int added, BatchImportReport report)
@@ -1932,29 +2085,45 @@ public sealed class MainWindow : Window
     }
 
     // ------------------------------------------------------------------
-    // TAB 3: SPEED TEST — PRISM Details-Window Rhythm
+    // TAB 3: SPEED TEST — Minimal Speedtest.net-inspired + Advanced Mode
     // ------------------------------------------------------------------
     private Control BuildSpeedView()
     {
         var wide = (Bounds.Width > 0 ? Bounds.Width : Width) >= 820;
+        var tunnelUp = _supervisor.Snapshot.Phase == ConnectionPhase.Connected;
+        var isFullTun = tunnelUp && _supervisor.Snapshot.IsFullTunnelActive;
+        var showDirect = _speedDirectRoute && tunnelUp && !isFullTun;
+
+        var titleRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        titleRow.Children.Add(new TextBlock { Text = S.TabSpeed, FontSize = 20, FontWeight = FontWeight.SemiBold, Foreground = P.TextPrimary, VerticalAlignment = VerticalAlignment.Center });
+        titleRow.Children.Add(SetCol(MakePillToggle(S.IsRtl ? "حالت پیشرفته" : "Advanced Mode", _speedAdvancedMode, () =>
+        {
+            _speedAdvancedMode = !_speedAdvancedMode;
+            RenderActiveTab();
+        }), 1));
 
         _speedGauge = new SpeedGaugeControl
         {
-            Width = 224, Height = 224,
+            Width = 236, Height = 236,
             IsDark = IsDark, AccentStart = P.AccentSolidColor, AccentEnd = P.AccentPartnerColor,
             HorizontalAlignment = HorizontalAlignment.Center
         };
-        _speedStageText = new TextBlock { Text = S.SpeedSubtitle, FontSize = 12, Foreground = P.TextTertiary, HorizontalAlignment = HorizontalAlignment.Center, TextWrapping = TextWrapping.Wrap };
+        _speedStageText = new TextBlock { Text = S.IsRtl ? "آماده تست واقعی (M-Lab / Cloudflare HTTPS)" : "Ready · Legal Open Engines (M-Lab / Cloudflare HTTPS)", FontSize = 12, Foreground = P.TextTertiary, HorizontalAlignment = HorizontalAlignment.Center, TextWrapping = TextWrapping.Wrap };
         _speedRouteText = new TextBlock
         {
-            Text = _supervisor.Snapshot.Phase == ConnectionPhase.Connected ? $"{S.Route}: VPN ({_supervisor.Snapshot.ActiveProfileName})" : $"{S.Route}: Direct Internet",
-            FontSize = 11.5, FontWeight = FontWeight.Medium, Foreground = _supervisor.Snapshot.Phase == ConnectionPhase.Connected ? P.Success : P.TextSecondary
+            Text = showDirect
+                ? (S.IsRtl ? "مسیر: مستقیم (IP واقعی شما نمایش داده می‌شود!)" : "Route: Direct (Real IP Exposed!)")
+                : tunnelUp
+                    ? $"{S.Route}: VPN ({_supervisor.Snapshot.ActiveProfileName})"
+                    : (S.IsRtl ? "مسیر: اینترنت مستقیم (VPN خاموش)" : "Route: Direct Internet (VPN Off)"),
+            FontSize = 11.5, FontWeight = FontWeight.Medium,
+            Foreground = showDirect ? P.Warning : (tunnelUp ? P.Success : P.TextSecondary)
         };
         var routePill = new Border
         {
-            Padding = new Thickness(10, 4), CornerRadius = new CornerRadius(999),
-            Background = _supervisor.Snapshot.Phase == ConnectionPhase.Connected ? P.SuccessSoft : P.ControlBg,
-            BorderBrush = P.BorderSubtle, BorderThickness = new Thickness(1),
+            Padding = new Thickness(11, 4), CornerRadius = new CornerRadius(999),
+            Background = showDirect ? P.WarningSoft : (tunnelUp ? P.SuccessSoft : P.ControlBg),
+            BorderBrush = showDirect ? P.Warning : P.BorderSubtle, BorderThickness = new Thickness(1),
             HorizontalAlignment = HorizontalAlignment.Center,
             Child = _speedRouteText
         };
@@ -1962,86 +2131,145 @@ public sealed class MainWindow : Window
         _speedDlVal = StatValue("— Mbps", mono: true);
         _speedUlVal = StatValue("— Mbps", mono: true);
         _speedPingVal = StatValue("— ms", mono: true);
-        _speedJitterVal = StatValue("— ms / —%", mono: true);
+        _speedJitterVal = StatValue(
+            (_lastMeasuredJitter.HasValue || _lastMeasuredLoss.HasValue)
+                ? $"{_lastMeasuredJitter?.ToString("0.#") ?? "—"} ms / {_lastMeasuredLoss?.ToString("0") ?? "—"}%"
+                : "—",
+            mono: true);
 
-        var stats = new Grid { ColumnDefinitions = new ColumnDefinitions(wide ? "*,*,*,*" : "*,*"), RowDefinitions = new RowDefinitions(wide ? "Auto" : "Auto,Auto") };
-        if (wide)
-        {
-            stats.Children.Add(SetCol(WithMargin(MakeStatTile(S.Download, _speedDlVal), 0, 0, 4, 0), 0));
-            stats.Children.Add(SetCol(WithMargin(MakeStatTile(S.Upload, _speedUlVal), 4, 0, 4, 0), 1));
-            stats.Children.Add(SetCol(WithMargin(MakeStatTile(S.Ping, _speedPingVal), 4, 0, 4, 0), 2));
-            stats.Children.Add(SetCol(WithMargin(MakeStatTile($"{S.Jitter} / {S.PacketLoss}", _speedJitterVal), 4, 0, 0, 0), 3));
-        }
-        else
-        {
-            stats.Children.Add(WithMargin(MakeStatTile(S.Download, _speedDlVal), 0, 0, 4, 4));
-            stats.Children.Add(SetCol(WithMargin(MakeStatTile(S.Upload, _speedUlVal), 4, 0, 0, 4), 1));
-            var pTile = WithMargin(MakeStatTile(S.Ping, _speedPingVal), 0, 4, 4, 0); Grid.SetRow(pTile, 1); stats.Children.Add(pTile);
-            var jTile = WithMargin(MakeStatTile($"{S.Jitter} / {S.PacketLoss}", _speedJitterVal), 4, 4, 0, 0); Grid.SetRow(jTile, 1); SetCol(jTile, 1); stats.Children.Add(jTile);
-        }
-
-        var serverWrap = new WrapPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
-        foreach (var opt in SpeedTestService.Servers)
-        {
-            var cap = opt.Id;
-            var ch = MakeChip(opt.Label, _selectedSpeedServer == opt.Id, () => { _selectedSpeedServer = cap; RenderActiveTab(); });
-            ch.Margin = new Thickness(3);
-            serverWrap.Children.Add(ch);
-        }
+        var stats = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,*") };
+        stats.Children.Add(SetCol(WithMargin(MakeStatTile(S.Download, _speedDlVal), 0, 0, 4, 0), 0));
+        stats.Children.Add(SetCol(WithMargin(MakeStatTile(S.Upload, _speedUlVal), 4, 0, 4, 0), 1));
+        stats.Children.Add(SetCol(WithMargin(MakeStatTile(S.Ping, _speedPingVal), 4, 0, 0, 0), 2));
 
         _speedStartBtn = MakePrimaryButton(_speed.IsRunning ? S.StopTest : S.StartTest, _speed.IsRunning ? "x" : "bolt", async () =>
         {
             if (_speed.IsRunning) { _speed.Stop(); return; }
             _speedStartBtn!.Content = S.StopTest;
-            await _speed.RunAsync(_supervisor, _vault, _quota, _selectedSpeedServer);
-            RenderActiveTab();
-        }, height: 38);
-        _speedStartBtn.HorizontalAlignment = HorizontalAlignment.Center;
-        _speedStartBtn.Padding = new Thickness(28, 0);
-
-        var histPanel = new StackPanel { Spacing = 4, Margin = new Thickness(0, 6, 0, 0) };
-        histPanel.Children.Add(new TextBlock { Text = S.History, FontSize = 11, FontWeight = FontWeight.SemiBold, LetterSpacing = 0.7, Foreground = P.TextTertiary, Margin = new Thickness(2, 0, 2, 4) });
-        if (_vault.Data.Preferences.SpeedTestHistory.Count == 0)
-        {
-            histPanel.Children.Add(new TextBlock { Text = S.IsRtl ? "هنوز نتیجه‌ای ثبت نشده است." : "No speed tests recorded yet.", FontSize = 12, Foreground = P.TextTertiary, Margin = new Thickness(2, 2) });
-        }
-        else
-        {
-            foreach (var h in _vault.Data.Preferences.SpeedTestHistory.Take(8))
+            var res = await _speed.RunAsync(
+                _supervisor, _vault, _quota,
+                _selectedSpeedServer,
+                forceDirect: _speedDirectRoute,
+                customUrl: _vault.Data.Preferences.SpeedTestCustomUrl);
+            if (res != null)
             {
-                var ts = DateTimeOffset.FromUnixTimeMilliseconds(h.TimestampMs).ToLocalTime().ToString("MM-dd HH:mm");
-                var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
-                row.Children.Add(new Border
-                {
-                    Padding = new Thickness(6, 2), CornerRadius = new CornerRadius(5),
-                    Background = h.VpnActive ? P.SuccessSoft : P.ControlBg,
-                    Child = new TextBlock { Text = h.VpnActive ? "VPN" : "Direct", FontSize = 10, FontWeight = FontWeight.SemiBold, Foreground = h.VpnActive ? P.Success : P.TextTertiary }
-                });
-                row.Children.Add(SetCol(new TextBlock
-                {
-                    Text = $"↓ {h.DownloadMbps:0.0}  ↑ {h.UploadMbps:0.0} Mbps  ·  {h.PingMs?.ToString("0.#") ?? "—"} ms",
-                    FontSize = 12, FontFamily = P.FontMono, Foreground = P.TextPrimary, Margin = new Thickness(10, 0), VerticalAlignment = VerticalAlignment.Center
-                }, 1));
-                row.Children.Add(SetCol(new TextBlock { Text = $"{h.ServerName} · {ts}", FontSize = 11, Foreground = P.TextTertiary, VerticalAlignment = VerticalAlignment.Center }, 2));
-                histPanel.Children.Add(MakeRaisedCard(row, padding: new Thickness(12, 8), radius: 9));
+                _lastMeasuredJitter = res.JitterMs;
+                _lastMeasuredLoss = res.PacketLossPercent;
             }
+            RenderActiveTab();
+        }, height: 40);
+        _speedStartBtn.HorizontalAlignment = HorizontalAlignment.Center;
+        _speedStartBtn.Padding = new Thickness(32, 0);
+
+        var contentStack = new StackPanel
+        {
+            Spacing = 14, MaxWidth = 760, HorizontalAlignment = HorizontalAlignment.Stretch,
+            Margin = new Thickness(wide ? 26 : 14, 20, wide ? 26 : 14, 22),
+            Children = { titleRow, routePill, _speedGauge, _speedStageText, _speedStartBtn, stats }
+        };
+
+        if (_speedAdvancedMode)
+        {
+            contentStack.Children.Add(new Border { Height = 1, Background = P.Divider, Margin = new Thickness(0, 4) });
+
+            // Route selector (default VPN active; Direct shows explicit real-IP exposure warning)
+            var routeRow = new WrapPanel { Orientation = Orientation.Horizontal };
+            var vpnChip = MakeChip(S.IsRtl ? "از طریق VPN (پیش‌فرض)" : "Through VPN (Default)", !_speedDirectRoute, () => { _speedDirectRoute = false; RenderActiveTab(); });
+            vpnChip.Margin = new Thickness(0, 0, 6, 4);
+            var dirChip = MakeChip(S.IsRtl ? "مستقیم (هشدار افشای IP)" : "Direct (Exposes Real IP)", _speedDirectRoute, () => { _speedDirectRoute = true; RenderActiveTab(); });
+            dirChip.Margin = new Thickness(0, 0, 6, 4);
+            routeRow.Children.Add(vpnChip);
+            routeRow.Children.Add(dirChip);
+            contentStack.Children.Add(MakeSectionLabel(S.IsRtl ? "مسیر تست سرعت" : "TEST ROUTE"));
+            contentStack.Children.Add(routeRow);
+
+            if (_speedDirectRoute)
+            {
+                var warnMsg = isFullTun
+                    ? (S.IsRtl ? "حالت Full Tunnel (TUN) فعال است؛ سیستم‌عامل تمام ترافیک را از تونل عبور می‌دهد. برای تست واقعی مستقیم، VPN را قطع کنید." : "Full Tunnel (TUN) is active at OS routing level; disconnect VPN for a true Direct test.")
+                    : (S.IsRtl ? "هشدار: مسیر Direct پراکسی VPN را دور می‌زند و IP واقعی شما برای سرور تست آشکار می‌شود." : "Warning: Direct route bypasses the VPN proxy and exposes your real IP address to the test server.");
+                contentStack.Children.Add(new Border
+                {
+                    Padding = new Thickness(12, 8), CornerRadius = new CornerRadius(9),
+                    Background = P.WarningSoft, BorderBrush = P.Warning, BorderThickness = new Thickness(1),
+                    Child = new TextBlock { Text = warnMsg, FontSize = 11.5, Foreground = P.TextPrimary, TextWrapping = TextWrapping.Wrap }
+                });
+            }
+
+            // Server selector + custom HTTPS server URL
+            contentStack.Children.Add(MakeSectionLabel(S.IsRtl ? "سرور تست سرعت (رسمی / باز)" : "SPEED TEST SERVER"));
+            var serverWrap = new WrapPanel { Orientation = Orientation.Horizontal };
+            foreach (var opt in SpeedTestService.Servers)
+            {
+                var cap = opt.Id;
+                var ch = MakeChip(opt.Label, _selectedSpeedServer == opt.Id, () => { _selectedSpeedServer = cap; RenderActiveTab(); });
+                ch.Margin = new Thickness(0, 0, 6, 6);
+                serverWrap.Children.Add(ch);
+            }
+            contentStack.Children.Add(serverWrap);
+
+            if (_selectedSpeedServer == "custom")
+            {
+                var customBox = new TextBox
+                {
+                    Text = _vault.Data.Preferences.SpeedTestCustomUrl,
+                    Watermark = "https://example.com/10mb.bin",
+                    Background = P.InputBg, Foreground = P.TextPrimary, BorderBrush = P.InputBorder,
+                    FontFamily = P.FontMono, FontSize = 12, CornerRadius = new CornerRadius(8)
+                };
+                customBox.TextChanged += (_, _) => _vault.Update(v => v.Preferences.SpeedTestCustomUrl = customBox.Text ?? "");
+                contentStack.Children.Add(customBox);
+            }
+
+            // Jitter & Packet Loss ONLY when actually measured
+            if (_lastMeasuredJitter.HasValue || _lastMeasuredLoss.HasValue)
+            {
+                contentStack.Children.Add(MakeStatTile($"{S.Jitter} / {S.PacketLoss} (HTTP Probes)", _speedJitterVal));
+            }
+            else
+            {
+                contentStack.Children.Add(new TextBlock
+                {
+                    Text = S.IsRtl ? "جیتر و افت بسته فقط پس از اندازه‌گیری واقعی نمایش داده می‌شوند." : "Jitter & HTTP probe loss appear only after real measurement.",
+                    FontSize = 11.5, Foreground = P.TextTertiary
+                });
+            }
+
+            // History
+            var histPanel = new StackPanel { Spacing = 4, Margin = new Thickness(0, 6, 0, 0) };
+            histPanel.Children.Add(new TextBlock { Text = S.History, FontSize = 11, FontWeight = FontWeight.SemiBold, LetterSpacing = 0.7, Foreground = P.TextTertiary, Margin = new Thickness(2, 0, 2, 4) });
+            if (_vault.Data.Preferences.SpeedTestHistory.Count == 0)
+            {
+                histPanel.Children.Add(new TextBlock { Text = S.IsRtl ? "هنوز نتیجه‌ای ثبت نشده است." : "No speed tests recorded yet.", FontSize = 12, Foreground = P.TextTertiary, Margin = new Thickness(2, 2) });
+            }
+            else
+            {
+                foreach (var h in _vault.Data.Preferences.SpeedTestHistory.Take(8))
+                {
+                    var ts = DateTimeOffset.FromUnixTimeMilliseconds(h.TimestampMs).ToLocalTime().ToString("MM-dd HH:mm");
+                    var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
+                    row.Children.Add(new Border
+                    {
+                        Padding = new Thickness(6, 2), CornerRadius = new CornerRadius(5),
+                        Background = h.VpnActive ? P.SuccessSoft : P.ControlBg,
+                        Child = new TextBlock { Text = h.VpnActive ? "VPN" : "Direct", FontSize = 10, FontWeight = FontWeight.SemiBold, Foreground = h.VpnActive ? P.Success : P.TextTertiary }
+                    });
+                    row.Children.Add(SetCol(new TextBlock
+                    {
+                        Text = $"↓ {h.DownloadMbps:0.0}  ↑ {h.UploadMbps:0.0} Mbps  ·  {h.PingMs?.ToString("0.#") ?? "—"} ms",
+                        FontSize = 12, FontFamily = P.FontMono, Foreground = P.TextPrimary, Margin = new Thickness(10, 0), VerticalAlignment = VerticalAlignment.Center
+                    }, 1));
+                    row.Children.Add(SetCol(new TextBlock { Text = $"{h.ServerName} · {ts}", FontSize = 11, Foreground = P.TextTertiary, VerticalAlignment = VerticalAlignment.Center }, 2));
+                    histPanel.Children.Add(MakeRaisedCard(row, padding: new Thickness(12, 8), radius: 9));
+                }
+            }
+            contentStack.Children.Add(histPanel);
         }
 
         return new ScrollViewer
         {
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            Content = new StackPanel
-            {
-                Spacing = 14, MaxWidth = 760, HorizontalAlignment = HorizontalAlignment.Stretch,
-                Margin = new Thickness(wide ? 26 : 14, 20, wide ? 26 : 14, 22),
-                Children =
-                {
-                    new TextBlock { Text = S.TabSpeed, FontSize = 20, FontWeight = FontWeight.SemiBold, Foreground = P.TextPrimary },
-                    routePill, _speedGauge, _speedStageText, stats, serverWrap, _speedStartBtn,
-                    new Border { Height = 1, Background = P.Divider, Margin = new Thickness(0, 4) },
-                    histPanel
-                }
-            }
+            Content = contentStack
         };
     }
 
@@ -2052,7 +2280,8 @@ public sealed class MainWindow : Window
         if (_speedDlVal != null) _speedDlVal.Text = $"{p.DownloadMbps:0.0} Mbps";
         if (_speedUlVal != null) _speedUlVal.Text = $"{p.UploadMbps:0.0} Mbps";
         if (_speedPingVal != null) _speedPingVal.Text = $"{p.PingMs?.ToString("0.#") ?? "—"} ms";
-        if (_speedJitterVal != null) _speedJitterVal.Text = $"{p.JitterMs?.ToString("0.#") ?? "—"} / {p.PacketLossPercent?.ToString("0") ?? "—"}%";
+        if (_speedJitterVal != null && (p.JitterMs.HasValue || p.PacketLossPercent.HasValue))
+            _speedJitterVal.Text = $"{p.JitterMs?.ToString("0.#") ?? "—"} ms / {p.PacketLossPercent?.ToString("0") ?? "—"}%";
         if (_speedRouteText != null) _speedRouteText.Text = $"{S.Route}: {p.RouteLabel}";
     }
 
@@ -2356,6 +2585,101 @@ public sealed class MainWindow : Window
             _activeTab = "configs"; BuildShell(); ShowToast(S.NoConfigSelected, true); return;
         }
         await _supervisor.ConnectAsync(selId);
+    }
+
+    private Control MakeSectionLabel(string text) => new TextBlock
+    {
+        Text = text, FontSize = 10.5, FontWeight = FontWeight.SemiBold,
+        LetterSpacing = 0.7, Foreground = P.TextTertiary, Margin = new Thickness(2, 4, 2, 0)
+    };
+
+    private void OpenSubscriptionsModal()
+    {
+        var subs = _vault.Data.Subscriptions.ToList();
+        var sp = new StackPanel { Spacing = 8 };
+        if (subs.Count == 0)
+        {
+            sp.Children.Add(new TextBlock
+            {
+                Text = S.IsRtl ? "هیچ اشتراکی ذخیره نشده است." : "No subscriptions saved yet. Paste a subscription URL via Clipboard or Add → Subscription.",
+                FontSize = 12.5, Foreground = P.TextSecondary, TextWrapping = TextWrapping.Wrap
+            });
+            sp.Children.Add(MakePrimaryButton(S.ImportSubscription, "link", OpenSubscriptionModal));
+            ShowModal(S.IsRtl ? "مدیریت اشتراک‌ها" : "Manage Subscriptions", sp);
+            return;
+        }
+
+        foreach (var sub in subs)
+        {
+            var captured = sub;
+            var exclusiveCount = _vault.Data.Profiles.Count(p => p.SubscriptionId == sub.Id);
+            var keptCount = _vault.Data.Profiles.Count - exclusiveCount;
+
+            var info = new StackPanel
+            {
+                Spacing = 2,
+                Children =
+                {
+                    new TextBlock { Text = sub.Name, FontSize = 13, FontWeight = FontWeight.Medium, Foreground = P.TextPrimary },
+                    new TextBlock { Text = sub.Url, FontSize = 11, FontFamily = P.FontMono, Foreground = P.TextTertiary, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 340 },
+                    new TextBlock
+                    {
+                        Text = S.IsRtl ? $"{exclusiveCount} کانفیگ اختصاصی" : $"{exclusiveCount} exclusive config(s)",
+                        FontSize = 11, Foreground = P.TextSecondary
+                    }
+                }
+            };
+
+            var actions = new StackPanel
+            {
+                Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center,
+                Children =
+                {
+                    MakeIconButton("refresh", 14, async () =>
+                    {
+                        CloseModal();
+                        await FetchAndImportSubscriptionUrlsAsync([captured.Url]);
+                    }, size: 28, radius: 7, tooltip: "Refresh"),
+                    MakeIconButton("trash", 14, () =>
+                    {
+                        var confirmBody = new StackPanel { Spacing = 10 };
+                        confirmBody.Children.Add(new TextBlock
+                        {
+                            Text = S.IsRtl
+                                ? $"حذف اشتراک «{captured.Name}»؟\n• {exclusiveCount} کانفیگ متعلق به این اشتراک حذف می‌شود.\n• {keptCount} کانفیگ مستقل/اشتراک‌های دیگر حفظ می‌شود."
+                                : $"Delete subscription '{captured.Name}'?\n• {exclusiveCount} config(s) exclusively owned by this subscription will be removed.\n• {keptCount} standalone / other-subscription config(s) will be preserved.",
+                            Foreground = P.TextPrimary, TextWrapping = TextWrapping.Wrap, FontSize = 12.5
+                        });
+                        confirmBody.Children.Add(MakeDangerButton(S.IsRtl ? "تأیید حذف اشتراک" : "Confirm Delete Subscription", () =>
+                        {
+                            _vault.Update(v =>
+                            {
+                                var removedIds = v.Profiles.Where(p => p.SubscriptionId == captured.Id).Select(p => p.Id).ToHashSet();
+                                v.Profiles.RemoveAll(p => removedIds.Contains(p.Id));
+                                v.Subscriptions.RemoveAll(s => s.Id == captured.Id);
+                                _selectedIds.ExceptWith(removedIds);
+                                if (removedIds.Contains(v.Preferences.SelectedProfileId))
+                                    v.Preferences.SelectedProfileId = v.Profiles.FirstOrDefault()?.Id ?? "";
+                            });
+                            CloseModal();
+                            BuildShell();
+                            ShowToast(S.IsRtl
+                                ? $"اشتراک حذف شد ({exclusiveCount} کانفیگ حذف و {keptCount} حفظ شد)."
+                                : $"Subscription removed ({exclusiveCount} deleted, {keptCount} kept).");
+                        }));
+                        ShowModal(S.IsRtl ? "تأیید حذف اشتراک" : "Delete Subscription", confirmBody);
+                    }, size: 28, radius: 7, tooltip: S.Delete)
+                }
+            };
+
+            var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+            row.Children.Add(info);
+            row.Children.Add(SetCol(actions, 1));
+            sp.Children.Add(MakeRaisedCard(row, padding: new Thickness(12, 9), radius: 10));
+        }
+
+        sp.Children.Add(MakeSubtleButton(S.ImportSubscription, "plus", OpenSubscriptionModal));
+        ShowModal(S.IsRtl ? "مدیریت اشتراک‌ها" : "Manage Subscriptions", sp);
     }
 
     private async Task RefreshSubscriptionsAsync()

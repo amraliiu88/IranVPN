@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-Iran VPN v2.0.0 Clean-Slate Desktop Packager
-Produces 7 pure native installers in /home/antigravity/OmniTunnel/release-v2/:
+Iran VPN v2.2.0 Clean-Slate Desktop Packager
+Produces 7 pure native installers in /home/antigravity/OmniTunnel/release-v2.2/:
   - IranVPN-Windows-x64-Setup.exe     (pure x64 + sing-box 1.14.11 + Xray 26.12.22 + Wintun 0.14.1 + OpenVPN 2.7.10 + TAP/DCO + OpenConnect)
   - IranVPN-Windows-ARM64-Setup.exe   (pure ARM64 + optional emulated OpenConnect)
   - IranVPN-Windows-x86-Setup.exe     (pure x86; blocks running on 64-bit Windows)
@@ -21,8 +21,8 @@ APP_PROJ = ROOT / "src" / "IranVPN.App" / "IranVPN.App.csproj"
 ASSETS = ROOT / "src" / "IranVPN.App" / "Assets"
 CACHE = Path("/home/antigravity/OmniTunnel/.cache-engines/desktop")
 STAGE = Path("/home/antigravity/OmniTunnel/.stage-v2")
-OUT = Path("/home/antigravity/OmniTunnel/release-v2")
-VER = "2.0.0"
+OUT = Path("/home/antigravity/OmniTunnel/release-v2.2")
+VER = "2.2.0"
 
 TARGETS = [
     # (rid, singbox_bin, sb_out, xray_dir_name, os_family)
@@ -149,7 +149,7 @@ def build_linux_debs():
             "Version=2.0\n"
             "Type=Application\n"
             "Name=Iran VPN\n"
-            "Comment=Iran VPN v2.0.0 - Multi-protocol VPN & Speed Test (In Memory of Iran's Fallen - 18 & 19 Dey)\n"
+            "Comment=Iran VPN v2.2.0 - Multi-protocol VPN & Speed Test (In Memory of Iran's Fallen - 18 & 19 Dey)\n"
             "Exec=/opt/iranvpn/IranVPN\n"
             "Icon=iranvpn\n"
             "Terminal=false\n"
@@ -168,7 +168,7 @@ def build_linux_debs():
             "Depends: libc6, libfontconfig1, libfreetype6, libx11-6, libice6, libsm6\n"
             "Recommends: openvpn, openconnect, network-manager-l2tp, network-manager-sstp, network-manager-strongswan\n"
             "Maintainer: Amirali Jebelli <https://github.com/amraliiu88>\n"
-            "Description: Iran VPN v2.0.0 native desktop client\n"
+            "Description: Iran VPN v2.2.0 native desktop client\n"
             " Complete offline multi-protocol VPN (sing-box 1.14.11 incl. built-in OpenVPN,\n"
             " OpenConnect, WireGuard + Xray-core v26.12.22 + OS VPN) and Speed Test.\n",
             encoding="utf-8",

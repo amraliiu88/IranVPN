@@ -12,7 +12,7 @@ namespace IranVPN.App.Theme;
 public sealed class PrismUiPrefs
 {
     public string Accent { get; set; } = "emerald"; // emerald | prism | cyan | amber | rose | graphite
-    public string Density { get; set; } = "comfortable"; // comfortable | compact
+    public string Density { get; set; } = "compact"; // compact | comfortable
     public bool ReduceMotion { get; set; }
     public bool AdvancedUiMode { get; set; }
 

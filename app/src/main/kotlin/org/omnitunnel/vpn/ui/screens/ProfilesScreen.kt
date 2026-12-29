@@ -5,9 +5,11 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,6 +37,7 @@ import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Checklist
+import androidx.compose.material.icons.rounded.ClearAll
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DataUsage
@@ -43,6 +46,7 @@ import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.DriveFileRenameOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FilterList
+import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.HealthAndSafety
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Menu
@@ -171,6 +175,7 @@ fun ProfilesScreen(
     val glassCfg = LocalGlassConfig.current
 
     var query by remember { mutableStateOf("") }
+    var searchExpanded by remember { mutableStateOf(false) }
     var sortMode by remember { mutableStateOf(ConfigSortMode.PING) }
     var healthFilter by remember { mutableStateOf(ConfigHealthFilter.ALL) }
     var familyFilter by remember { mutableStateOf<ProtocolFamily?>(null) }
@@ -180,6 +185,7 @@ fun ProfilesScreen(
     var showFilterDialog by remember { mutableStateOf(false) }
     var showSubDialog by remember { mutableStateOf(false) }
     var showDupDialog by remember { mutableStateOf(false) }
+    var showBulkDeleteConfirm by remember { mutableStateOf(false) }
     var dupPreview by remember { mutableStateOf<List<VpnProfile>>(emptyList()) }
 
     var multiSelectMode by remember { mutableStateOf(false) }
@@ -256,35 +262,59 @@ fun ProfilesScreen(
                         )
                     }
 
-                    // + button strictly for adding a config
-                    LiquidGlassSurface(
-                        shape = RoundedCornerShape(14.dp),
-                        tint = GlassBlueConnecting,
-                        elevated = false,
-                        modifier = Modifier.size(42.dp)
-                    ) {
-                        IconButton(onClick = onOpenAddMenu) {
-                            Icon(Icons.Rounded.Add, contentDescription = "Add Config", tint = GlassBlueConnecting)
+                    // Search magnifying glass right next to + (strictly physical RIGHT pair)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        LiquidGlassSurface(
+                            shape = RoundedCornerShape(14.dp),
+                            tint = if (searchExpanded || query.isNotEmpty()) GlassBlueConnecting else null,
+                            elevated = false,
+                            modifier = Modifier.size(42.dp)
+                        ) {
+                            IconButton(onClick = {
+                                searchExpanded = !searchExpanded
+                                if (!searchExpanded) query = ""
+                            }) {
+                                Icon(
+                                    Icons.Rounded.Search,
+                                    contentDescription = "Search",
+                                    tint = if (searchExpanded || query.isNotEmpty()) GlassBlueConnecting else MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                        // + button strictly for adding a config
+                        LiquidGlassSurface(
+                            shape = RoundedCornerShape(14.dp),
+                            tint = GlassBlueConnecting,
+                            elevated = false,
+                            modifier = Modifier.size(42.dp)
+                        ) {
+                            IconButton(onClick = onOpenAddMenu) {
+                                Icon(Icons.Rounded.Add, contentDescription = "Add Config", tint = GlassBlueConnecting)
+                            }
                         }
                     }
                 }
             }
 
-            // Compact Search Field
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
-                placeholder = { Text(s.searchHint, maxLines = 1) },
-                leadingIcon = { Icon(Icons.Rounded.Search, null, modifier = Modifier.size(18.dp)) },
-                trailingIcon = if (query.isNotEmpty()) ({
-                    IconButton(onClick = { query = "" }) { Icon(Icons.Rounded.Close, null, modifier = Modifier.size(18.dp)) }
-                }) else null,
-                singleLine = true,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp)
-            )
+            // Expandable Inline Search Field (hidden until magnifying glass tapped)
+            AnimatedVisibility(visible = searchExpanded || query.isNotEmpty()) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = { Text(s.searchHint, maxLines = 1) },
+                    leadingIcon = { Icon(Icons.Rounded.Search, null, modifier = Modifier.size(18.dp)) },
+                    trailingIcon = {
+                        IconButton(onClick = { query = ""; searchExpanded = false }) {
+                            Icon(Icons.Rounded.Close, null, modifier = Modifier.size(18.dp))
+                        }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp)
+                )
+            }
 
             Spacer(Modifier.height(6.dp))
 
@@ -356,7 +386,7 @@ fun ProfilesScreen(
                 }
             }
 
-            // Multi-select bulk toolbar
+            // Multi-select bulk toolbar (Long-press any card or open via menu)
             if (multiSelectMode) {
                 Card(
                     modifier = Modifier
@@ -370,22 +400,47 @@ fun ProfilesScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text("${selectedIds.size}", fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 6.dp))
-                        Row {
-                            IconButton(onClick = { onTestAll(profiles.filter { it.id in selectedIds }) }) {
-                                Icon(Icons.Rounded.NetworkCheck, "Test Selected", modifier = Modifier.size(19.dp))
+                        Text(
+                            text = if (s.isFa) "${selectedIds.size} انتخاب" else "${selectedIds.size} sel",
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.labelMedium,
+                            modifier = Modifier.padding(start = 4.dp)
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(
+                                onClick = { selectedIds = filtered.map { it.id }.toSet() },
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(Icons.Rounded.SelectAll, "Select All", modifier = Modifier.size(19.dp))
                             }
-                            IconButton(onClick = { if (selectedIds.isNotEmpty()) showMoveGroupDialog = true }) {
-                                Icon(Icons.Rounded.Edit, "Move Group", modifier = Modifier.size(19.dp))
+                            IconButton(
+                                onClick = { selectedIds = emptySet() },
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(Icons.Rounded.ClearAll, "Clear Selection", modifier = Modifier.size(19.dp))
                             }
-                            IconButton(onClick = {
-                                onBulkDelete(selectedIds)
-                                selectedIds = emptySet()
-                                multiSelectMode = false
-                            }) {
+                            IconButton(
+                                onClick = { onTestAll(profiles.filter { it.id in selectedIds }) },
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(Icons.Rounded.NetworkCheck, "Ping Selected", modifier = Modifier.size(19.dp))
+                            }
+                            IconButton(
+                                onClick = { dupPreview = onFindDuplicates(); showDupDialog = true },
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(Icons.Rounded.DeleteSweep, "Remove Duplicates", modifier = Modifier.size(19.dp))
+                            }
+                            IconButton(
+                                onClick = { if (selectedIds.isNotEmpty()) showBulkDeleteConfirm = true },
+                                modifier = Modifier.size(34.dp)
+                            ) {
                                 Icon(Icons.Rounded.Delete, "Delete Selected", tint = CrimsonError, modifier = Modifier.size(19.dp))
                             }
-                            IconButton(onClick = { multiSelectMode = false; selectedIds = emptySet() }) {
+                            IconButton(
+                                onClick = { multiSelectMode = false; selectedIds = emptySet() },
+                                modifier = Modifier.size(34.dp)
+                            ) {
                                 Icon(Icons.Rounded.Close, "Exit Multi-Select", modifier = Modifier.size(19.dp))
                             }
                         }
@@ -442,6 +497,10 @@ fun ProfilesScreen(
                                 } else {
                                     onSelect(profile.id)
                                 }
+                            },
+                            onCardLongClick = {
+                                multiSelectMode = true
+                                selectedIds = selectedIds + profile.id
                             },
                             onConnect = { onConnectProfile(profile) },
                             onDisconnect = onDisconnect,
@@ -708,9 +767,37 @@ fun ProfilesScreen(
         )
     }
 
+    if (showBulkDeleteConfirm) {
+        val count = selectedIds.size
+        AlertDialog(
+            onDismissRequest = { showBulkDeleteConfirm = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text(if (s.isFa) "تأیید حذف گروهی" else "Delete Selected") },
+            text = {
+                Text(
+                    if (s.isFa) "آیا از حذف $count کانفیگ انتخاب‌شده مطمئن هستید؟ این عمل قابل بازگشت نیست."
+                    else "Delete $count selected config(s)? This cannot be undone."
+                )
+            },
+            confirmButton = {
+                Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = CrimsonError),
+                    onClick = {
+                        onBulkDelete(selectedIds)
+                        selectedIds = emptySet()
+                        multiSelectMode = false
+                        showBulkDeleteConfirm = false
+                    }
+                ) { Text(if (s.isFa) "تأیید حذف" else "Delete") }
+            },
+            dismissButton = { OutlinedButton(onClick = { showBulkDeleteConfirm = false }) { Text(s.cancel) } }
+        )
+    }
+
     if (showSubDialog) {
         SubscriptionsDialog(
             subscriptions = subscriptions,
+            profiles = profiles,
             onAdd = onAddSubscription,
             onRefresh = onRefreshSubscription,
             onDelete = onDeleteSubscription,
@@ -786,6 +873,7 @@ fun ProfilesScreen(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun CompactConfigCard(
     profile: VpnProfile,
@@ -796,6 +884,7 @@ private fun CompactConfigCard(
     multiSelectMode: Boolean,
     checked: Boolean,
     onCardClick: () -> Unit,
+    onCardLongClick: () -> Unit = {},
     onConnect: () -> Unit,
     onDisconnect: () -> Unit,
     onOpenTelegram: () -> Unit,
@@ -843,7 +932,7 @@ private fun CompactConfigCard(
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
                 .border(if (isSelected || isActiveConnected) 1.dp else 0.6.dp, borderColor, RoundedCornerShape(14.dp))
-                .clickable(onClick = onCardClick),
+                .combinedClickable(onClick = onCardClick, onLongClick = onCardLongClick),
             shape = RoundedCornerShape(14.dp),
             colors = CardDefaults.cardColors(
                 containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer
@@ -1123,6 +1212,7 @@ fun ImportReportDialog(
 @Composable
 private fun SubscriptionsDialog(
     subscriptions: List<Subscription>,
+    profiles: List<VpnProfile>,
     onAdd: (String, String) -> Unit,
     onRefresh: (Subscription) -> Unit,
     onDelete: (String) -> Unit,
@@ -1131,6 +1221,35 @@ private fun SubscriptionsDialog(
     val s = LocalAppStrings.current
     var name by remember { mutableStateOf("") }
     var url by remember { mutableStateOf("") }
+    var pendingDelete by remember { mutableStateOf<Subscription?>(null) }
+
+    pendingDelete?.let { target ->
+        val exclusiveCount = profiles.count { it.subscriptionId == target.id }
+        val keptCount = profiles.size - exclusiveCount
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text(if (s.isFa) "حذف اشتراک؟" else "Delete Subscription?") },
+            text = {
+                Text(
+                    if (s.isFa)
+                        "اشتراک «${target.name}» حذف شود؟\n• $exclusiveCount کانفیگ اختصاصی این اشتراک حذف می‌شود.\n• $keptCount کانفیگ مستقل/اشتراک‌های دیگر حفظ می‌شود."
+                    else
+                        "Delete '${target.name}'?\n• $exclusiveCount config(s) exclusively owned by this subscription will be removed.\n• $keptCount standalone / other-subscription config(s) will be preserved."
+                )
+            },
+            confirmButton = {
+                Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = CrimsonError),
+                    onClick = {
+                        onDelete(target.id)
+                        pendingDelete = null
+                    }
+                ) { Text(if (s.isFa) "تأیید حذف" else "Delete") }
+            },
+            dismissButton = { OutlinedButton(onClick = { pendingDelete = null }) { Text(s.cancel) } }
+        )
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1165,6 +1284,7 @@ private fun SubscriptionsDialog(
                     Text(if (s.isFa) "افزودن و دریافت" else "Add & Fetch")
                 }
                 subscriptions.forEach { sub ->
+                    val ownedCount = profiles.count { it.subscriptionId == sub.id }
                     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(8.dp),
@@ -1173,13 +1293,13 @@ private fun SubscriptionsDialog(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(sub.name, fontWeight = FontWeight.Bold, maxLines = 1)
                                 Text(
-                                    sub.lastError ?: "${sub.lastCount} configs",
+                                    sub.lastError ?: "$ownedCount configs",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = if (sub.lastError != null) CrimsonError else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                             IconButton(onClick = { onRefresh(sub) }) { Icon(Icons.Rounded.Refresh, "Refresh") }
-                            IconButton(onClick = { onDelete(sub.id) }) { Icon(Icons.Rounded.Delete, "Delete", tint = CrimsonError) }
+                            IconButton(onClick = { pendingDelete = sub }) { Icon(Icons.Rounded.Delete, "Delete", tint = CrimsonError) }
                         }
                     }
                 }

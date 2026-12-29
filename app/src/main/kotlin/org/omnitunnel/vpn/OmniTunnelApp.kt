@@ -62,6 +62,11 @@ class OmniTunnelApp : Application() {
         )
         createQuotaChannel()
         registerTrafficQuotaTracker()
+        appScope.launch {
+            TunnelStateBus.phase.collect {
+                org.omnitunnel.vpn.widget.IranVpnWidgetProvider.updateAllWidgets(this@OmniTunnelApp)
+            }
+        }
         DiagnosticLogBuffer.info("App", "Iran VPN initialized with ${engines.size} protocol engines")
     }
 

@@ -177,6 +177,11 @@
   let state = loadState();
   let speedAbort = null;
   let toastTimer = null;
+  let searchExpanded = false;
+  let multiSelect = false;
+  const selectedIds = new Set();
+  let speedAdv = false;
+  let customSpeedUrl = "";
 
   function loadState() {
     try {
@@ -278,6 +283,8 @@
           const hostPart = atIdx > -1 ? core.slice(atIdx + 1) : core;
           const [host, portStr] = hostPart.split(":");
           if (host) results.push({ id: uid(), name: label || `SS ${host}`, protocol: "SHADOWSOCKS", server: host, port: Number(portStr) || 8388, transport: "tcp", tls: false, quotaEnabled: false, quotaLimit: 50, quotaUnit: "GB", usedBytes: 0, fav: false, updatedAt: Date.now() });
+        } else if (/^(npvs1:|npvt1:|NPVS)/i.test(line) || /\.(npvt|npvs)$/i.test(line) || (line.includes('"AppKey"') && line.startsWith('{'))) {
+          toast("Encrypted/proprietary NPV Tunnel format (.npvt/.npvs/npvs1:/npvt1:) has no public specification.", true);
         } else if (/t\.me\/(proxy|socks)/i.test(line)) {
           const u = new URL(line.startsWith("http") ? line : "https://" + line);
           const host = u.searchParams.get("server");
@@ -293,9 +300,6 @@
     applyThemeAttrs();
     document.querySelectorAll('[data-i18n="appName"]').forEach(el => el.textContent = t("appName"));
     document.querySelector('[data-i18n="liveProbe"]').textContent = t("liveProbe");
-    document.getElementById("globalSearch").placeholder = t("search");
-    document.getElementById("globalSearch").value = state.search;
-    document.getElementById("searchIconHost").innerHTML = svg("search", 14);
     document.getElementById("modalClose").innerHTML = svg("x", 16);
     document.getElementById("btnAddTop").innerHTML = `${svg("plus", 14)}<span>${esc(t("addConfig"))}</span>`;
     document.getElementById("btnAdvTop").innerHTML = `${svg("sliders", 13)}<span>${esc(t("advanced"))}</span>`;
@@ -331,7 +335,7 @@
 
     document.getElementById("sideStatusText").textContent = t("browserReady");
     document.getElementById("barLeft").textContent = `${state.fullTunnel ? "Full Tunnel" : "Proxy Only"} · ${state.profiles.length} configs · Web Console (no OS tunnel)`;
-    document.getElementById("barRight").textContent = `Iran VPN v2.0.0 Web${state.advanced ? " · ADV" : ""}`;
+    document.getElementById("barRight").textContent = `Iran VPN v2.2.0 Web${state.advanced ? " · ADV" : ""}`;
     renderMiniSpark();
   }
 
@@ -412,8 +416,8 @@
       openModal(t("appName"), `
         <p style="font-size:13px;color:var(--text-secondary);line-height:1.6">${esc(t("webOnlyBanner"))}</p>
         <div class="menu-list" style="margin-top:6px">
-          <a class="menu-row is-primary" style="text-decoration:none" href="https://github.com/amraliiu88/IranVPN/releases/tag/v2.1.0-android" target="_blank" rel="noopener">${svg("download", 15)}<span>Android APK (v2.1.0 Pre-release)</span></a>
-          <a class="menu-row" style="text-decoration:none" href="https://github.com/amraliiu88/IranVPN/releases/tag/v2.0.0" target="_blank" rel="noopener">${svg("download", 15)}<span>Windows · Linux · macOS (v2.0.0 Pre-release)</span></a>
+          <a class="menu-row is-primary" style="text-decoration:none" href="https://github.com/amraliiu88/IranVPN/releases/tag/v2.2.0" target="_blank" rel="noopener">${svg("download", 15)}<span>Android · Windows · Linux · macOS (v2.2.0 Pre-release)</span></a>
+          <a class="menu-row" style="text-decoration:none" href="https://github.com/amraliiu88/IranVPN/releases/tag/v1.0.3" target="_blank" rel="noopener">${svg("download", 15)}<span>Previous Stable (v1.0.3)</span></a>
         </div>`);
     });
     document.getElementById("btnPickServer").addEventListener("click", openQuickPicker);
@@ -443,10 +447,28 @@
             ${["all", "healthy", "fav"].map(f => `<button data-filter="${f}" aria-pressed="${state.filter === f}">${esc(t(f))}</button>`).join("")}
           </div>
           <button class="icon-btn" id="btnDensToggle" title="Density">${svg(state.density === "compact" ? "grid" : "list", 15)}</button>
-          <button class="btn btn--sm" id="btnManage">${svg("menu", 14)}<span>${esc(t("manageAll"))}</span></button>
+          <button class="icon-btn" id="btnManage" title="${esc(t("manageAll"))}">${svg("menu", 15)}</button>
+          <button class="icon-btn ${searchExpanded || state.search ? "is-on" : ""}" id="btnSearchToggle" title="${esc(t("search"))}">${svg("search", 15)}</button>
+          <button class="btn btn--primary btn--sm" id="btnAddCfg">${svg("plus", 14)}<span>${esc(t("addConfig"))}</span></button>
         </div>
       </div>
-      <div class="configs-bar" style="border:0;margin:0;padding:0"></div>
+      ${searchExpanded || state.search ? `
+        <div style="margin:0 0 10px">
+          <div class="search-box" style="width:100%;max-width:none;display:flex">
+            <span>${svg("search", 14)}</span>
+            <input id="inlineCfgSearch" type="search" value="${esc(state.search)}" placeholder="Search name, protocol, or server..." autocomplete="off" style="flex:1" />
+            <button class="icon-btn" id="btnClearSearch" style="width:24px;height:24px">${svg("x", 13)}</button>
+          </div>
+        </div>` : ""}
+      ${multiSelect ? `
+        <div class="card" style="padding:8px 10px;margin:0 0 10px;display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+          <span class="badge badge--ok tnum">Selected: ${selectedIds.size}</span>
+          <button class="btn btn--sm" id="msAll">Select All</button>
+          <button class="btn btn--sm" id="msClear">Clear</button>
+          <button class="btn btn--sm" id="msDup">Remove Duplicates</button>
+          <button class="btn btn--danger btn--sm" id="msDel">Delete (${selectedIds.size})</button>
+          <button class="btn btn--sm" id="msCancel" style="margin-inline-start:auto">Cancel</button>
+        </div>` : ""}
       <div class="configs-list ${state.density === "compact" ? "is-compact" : ""}">
         ${list.length === 0 ? `
           <div class="empty-state">
@@ -458,10 +480,10 @@
             </div>
           </div>` : list.map(p => {
             const m = PROTO_META[p.protocol] || { code: p.protocol.slice(0, 2), color: "#888da1" };
-            const sel = p.id === state.selectedId;
+            const sel = multiSelect ? selectedIds.has(p.id) : p.id === state.selectedId;
             return `
               <div class="cfg-row ${sel ? "is-selected" : ""}" data-id="${esc(p.id)}">
-                <div class="proto-tile" style="--c:${m.color}">${esc(m.code)}</div>
+                ${multiSelect ? `<input type="checkbox" ${selectedIds.has(p.id) ? "checked" : ""} aria-label="Select" />` : `<div class="proto-tile" style="--c:${m.color}">${esc(m.code)}</div>`}
                 <div class="cfg-row__info">
                   <div class="cfg-row__name truncate">${esc(p.name)} ${p.fav ? `<span style="color:var(--warning)">${svg("star", 11, true)}</span>` : ""}</div>
                   <div class="cfg-row__meta truncate ${state.advanced ? "mono" : ""}">${esc(p.protocol)} · ${esc(p.server)}${state.advanced ? `:${p.port} · ${esc(p.transport || "tcp")}` : ""}</div>
@@ -475,11 +497,52 @@
     document.querySelectorAll("[data-filter]").forEach(b => b.addEventListener("click", () => { state.filter = b.dataset.filter; saveState(); renderConfigs(); }));
     document.getElementById("btnDensToggle").addEventListener("click", () => { state.density = state.density === "compact" ? "comfortable" : "compact"; saveState(); renderConfigs(); });
     document.getElementById("btnManage").addEventListener("click", openManageMenu);
+    document.getElementById("btnAddCfg").addEventListener("click", openAddModal);
+    document.getElementById("btnSearchToggle").addEventListener("click", () => {
+      searchExpanded = !searchExpanded;
+      if (!searchExpanded) state.search = "";
+      renderConfigs();
+      if (searchExpanded) { const el = document.getElementById("inlineCfgSearch"); if (el) el.focus(); }
+    });
+    const inS = document.getElementById("inlineCfgSearch");
+    if (inS) inS.addEventListener("input", e => {
+      state.search = e.target.value;
+      const pos = e.target.selectionStart;
+      renderConfigs();
+      const nf = document.getElementById("inlineCfgSearch");
+      if (nf) { nf.focus(); try { nf.setSelectionRange(pos, pos); } catch {} }
+    });
+    const clrS = document.getElementById("btnClearSearch");
+    if (clrS) clrS.addEventListener("click", () => { state.search = ""; searchExpanded = false; renderConfigs(); });
+    if (multiSelect) {
+      document.getElementById("msAll").onclick = () => { list.forEach(p => selectedIds.add(p.id)); renderConfigs(); };
+      document.getElementById("msClear").onclick = () => { selectedIds.clear(); renderConfigs(); };
+      document.getElementById("msDup").onclick = removeDuplicatesWeb;
+      document.getElementById("msDel").onclick = () => {
+        if (selectedIds.size === 0) return toast("No configs selected.", true);
+        openModal("Delete Selected", `<p style="font-size:13px">Delete ${selectedIds.size} selected config(s)?</p>`,
+          `<button class="btn" onclick="document.getElementById('modalScrim').classList.add('hidden')">${esc(t("cancel"))}</button><button class="btn btn--danger" id="cfBulkDel">Delete</button>`);
+        document.getElementById("cfBulkDel").onclick = () => {
+          const n = selectedIds.size;
+          state.profiles = state.profiles.filter(x => !selectedIds.has(x.id));
+          if (!state.profiles.some(x => x.id === state.selectedId)) state.selectedId = state.profiles[0]?.id || "";
+          selectedIds.clear(); multiSelect = false; saveState(); closeModal(); renderAll();
+          toast(`Deleted ${n} config(s).`);
+        };
+      };
+      document.getElementById("msCancel").onclick = () => { selectedIds.clear(); multiSelect = false; renderConfigs(); };
+    }
     const ea = document.getElementById("btnEmptyAdd"); if (ea) ea.addEventListener("click", openAddModal);
     const ls = document.getElementById("btnLoadSamples"); if (ls) ls.addEventListener("click", loadSampleProfiles);
     document.querySelectorAll(".cfg-row").forEach(row => row.addEventListener("click", e => {
       if (e.target.closest("[data-menu]")) return;
-      state.selectedId = row.dataset.id; saveState(); renderAll();
+      const id = row.dataset.id;
+      if (multiSelect) {
+        if (selectedIds.has(id)) selectedIds.delete(id); else selectedIds.add(id);
+        renderConfigs();
+        return;
+      }
+      state.selectedId = id; saveState(); renderAll();
     }));
     document.querySelectorAll("[data-menu]").forEach(btn => btn.addEventListener("click", e => {
       e.stopPropagation();
@@ -493,9 +556,12 @@
     const last = state.speedHistory[0];
     document.getElementById("viewSpeed").innerHTML = `
       <div class="speed-wrap">
-        <div style="text-align:center">
-          <h1 class="view-title">${esc(t("speed"))}</h1>
-          <p class="view-sub" style="max-width:520px">${esc(t("speedSub"))}</p>
+        <div class="view-head" style="width:100%;align-items:center">
+          <div>
+            <h1 class="view-title">${esc(t("speed"))}</h1>
+            <p class="view-sub">${esc(t("speedSub"))}</p>
+          </div>
+          <button class="btn btn--sm btn--pill-adv ${speedAdv ? "is-on" : ""}" id="btnSpeedAdv">${svg("sliders", 13)}<span>${esc(t("advanced"))}</span></button>
         </div>
         <div class="gauge-box">
           <svg viewBox="0 0 220 220" aria-hidden="true">
@@ -515,25 +581,36 @@
           </div>
         </div>
         <button class="btn btn--primary btn--lg" id="btnRunSpeed">${svg(running ? "x" : "bolt", 15)}<span>${esc(running ? t("stopTest") : t("startTest"))}</span></button>
-        <div class="stats-4" style="width:100%">
+        <div class="stats-4" style="width:100%;grid-template-columns:repeat(3,1fr)">
           <div class="stat-tile"><div class="stat-tile__label">${esc(t("dl"))}</div><div class="stat-tile__val mono tnum" id="stDl">${last ? last.dl.toFixed(1) + " Mbps" : "—"}</div></div>
           <div class="stat-tile"><div class="stat-tile__label">${esc(t("ul"))}</div><div class="stat-tile__val mono tnum">—</div></div>
           <div class="stat-tile"><div class="stat-tile__label">${esc(t("latency"))}</div><div class="stat-tile__val mono tnum" id="stLat">${last && last.lat ? last.lat + " ms" : "—"}</div></div>
-          <div class="stat-tile"><div class="stat-tile__label">${esc(t("status"))}</div><div class="stat-tile__val" style="font-size:12.5px" id="stNote">${last ? esc(last.note) : "Idle"}</div></div>
         </div>
-        <div style="width:100%">
-          <div class="section-label">${esc(t("history"))}</div>
-          ${state.speedHistory.length === 0 ? `<p style="font-size:12px;color:var(--text-tertiary)">${esc(t("noHistory"))}</p>` : state.speedHistory.slice(0, 6).map(h => `
-            <div class="card setting-row" style="padding:9px 13px;margin-bottom:6px">
-              <span class="badge">Browser</span>
-              <span class="mono tnum" style="font-size:12px">↓ ${h.dl.toFixed(1)} Mbps · ${h.lat ? h.lat + " ms" : "—"}</span>
-              <span style="font-size:11px;color:var(--text-tertiary)">${esc(h.ts)}</span>
-            </div>`).join("")}
-        </div>
+        ${speedAdv ? `
+          <div class="card" style="width:100%;display:flex;flex-direction:column;gap:8px">
+            <div style="font-size:12px;color:var(--text-secondary)">Route: <strong>Browser Direct</strong> (browsers cannot inspect or override OS VPN routing — your active browser network path is used).</div>
+            <div class="field">
+              <label>Custom HTTPS Test URL (optional)</label>
+              <input id="inCustomSpeed" class="input mono" value="${esc(customSpeedUrl)}" placeholder="https://speed.cloudflare.com/__down?bytes=2000000" />
+            </div>
+            <div style="font-size:11.5px;color:var(--text-tertiary)">Status: <span id="stNote">${last ? esc(last.note) : "Idle"}</span> · Jitter &amp; Loss are omitted unless actually measured.</div>
+          </div>
+          <div style="width:100%">
+            <div class="section-label">${esc(t("history"))}</div>
+            ${state.speedHistory.length === 0 ? `<p style="font-size:12px;color:var(--text-tertiary)">${esc(t("noHistory"))}</p>` : state.speedHistory.slice(0, 6).map(h => `
+              <div class="card setting-row" style="padding:9px 13px;margin-bottom:6px">
+                <span class="badge">Browser</span>
+                <span class="mono tnum" style="font-size:12px">↓ ${h.dl.toFixed(1)} Mbps · ${h.lat ? h.lat + " ms" : "—"}</span>
+                <span style="font-size:11px;color:var(--text-tertiary)">${esc(h.ts)}</span>
+              </div>`).join("")}
+          </div>` : ""}
       </div>`;
 
     if (last) setGauge(last.dl);
     document.getElementById("btnRunSpeed").addEventListener("click", runBrowserProbe);
+    document.getElementById("btnSpeedAdv").addEventListener("click", () => { speedAdv = !speedAdv; renderSpeed(); });
+    const cs = document.getElementById("inCustomSpeed");
+    if (cs) cs.addEventListener("input", e => { customSpeedUrl = e.target.value.trim(); });
   }
 
   function setGauge(mbps) {
@@ -555,17 +632,20 @@
     document.getElementById("miniPill").classList.add("live");
 
     try {
+      const target = (customSpeedUrl && /^https:\/\//i.test(customSpeedUrl))
+        ? customSpeedUrl
+        : "https://speed.cloudflare.com/__down?bytes=2000000";
       const t0 = performance.now();
       await fetch("https://speed.cloudflare.com/cdn-cgi/trace", { signal, cache: "no-store" });
       const lat = Math.round(performance.now() - t0);
       const d0 = performance.now();
-      const resp = await fetch("https://speed.cloudflare.com/__down?bytes=2000000", { signal, cache: "no-store" });
+      const resp = await fetch(target, { signal, cache: "no-store" });
       const buf = await resp.arrayBuffer();
       const sec = Math.max(0.05, (performance.now() - d0) / 1000);
       const mbps = (buf.byteLength * 8) / sec / 1e6;
 
       state.spark.push(mbps); if (state.spark.length > 24) state.spark.shift();
-      state.speedHistory.unshift({ dl: mbps, lat, note: "Cloudflare Edge", ts: new Date().toLocaleTimeString() });
+      state.speedHistory.unshift({ dl: mbps, lat, note: customSpeedUrl ? "Custom HTTPS" : "Cloudflare Edge", ts: new Date().toLocaleTimeString() });
       state.speedHistory = state.speedHistory.slice(0, 12);
       document.getElementById("miniRate").textContent = `${mbps.toFixed(1)} Mbps`;
       saveState(); setGauge(mbps); toast(`Measured ${mbps.toFixed(1)} Mbps (${lat} ms)`);
@@ -816,14 +896,39 @@
     document.getElementById("paDel").onclick = () => { state.profiles = state.profiles.filter(x => x.id !== p.id); if (state.selectedId === p.id) state.selectedId = state.profiles[0]?.id || ""; saveState(); closeModal(); renderAll(); };
   }
 
+  function removeDuplicatesWeb() {
+    const seen = new Set();
+    const dups = [];
+    for (const p of state.profiles) {
+      const fp = `${p.protocol}|${(p.server || "").toLowerCase()}|${p.port}|${p.uuid || p.username || ""}`;
+      if (seen.has(fp)) dups.push(p.id);
+      else seen.add(fp);
+    }
+    if (dups.length === 0) return toast("No duplicate configs found.");
+    openModal("Remove Duplicates", `<p style="font-size:13px">Remove ${dups.length} duplicate config(s)?</p>`,
+      `<button class="btn" onclick="document.getElementById('modalScrim').classList.add('hidden')">${esc(t("cancel"))}</button><button class="btn btn--danger" id="cfDupDel">Remove ${dups.length}</button>`);
+    document.getElementById("cfDupDel").onclick = () => {
+      const set = new Set(dups);
+      state.profiles = state.profiles.filter(x => !set.has(x.id));
+      if (!state.profiles.some(x => x.id === state.selectedId)) state.selectedId = state.profiles[0]?.id || "";
+      dups.forEach(id => selectedIds.delete(id));
+      saveState(); closeModal(); renderConfigs();
+      toast(`Removed ${dups.length} duplicate(s).`);
+    };
+  }
+
   function openManageMenu() {
     openModal(t("manageAll"), `<div class="menu-list">
+      <button class="menu-row" id="mmMulti">${svg("list", 15)}<span>${multiSelect ? "Exit Multi-Select" : "Multi-Select / Bulk Actions"}</span></button>
       <button class="menu-row" id="mmSort">${svg("sliders", 15)}<span>Sort: ${esc(state.sort)} (cycle)</span></button>
+      <button class="menu-row" id="mmDup">${svg("trash", 15)}<span>Remove Duplicates</span></button>
       <button class="menu-row" id="mmSamples">${svg("bolt", 15)}<span>${esc(t("loadSamples"))}</span></button>
       <button class="menu-row" id="mmExport">${svg("download", 15)}<span>${esc(t("exportJson"))}</span></button>
       <button class="menu-row" id="mmImport">${svg("upload", 15)}<span>${esc(t("restoreJson"))}</span></button>
     </div>`);
+    document.getElementById("mmMulti").onclick = () => { multiSelect = !multiSelect; selectedIds.clear(); closeModal(); renderConfigs(); };
     document.getElementById("mmSort").onclick = () => { state.sort = state.sort === "recent" ? "name" : state.sort === "name" ? "proto" : "recent"; saveState(); closeModal(); renderConfigs(); };
+    document.getElementById("mmDup").onclick = () => { closeModal(); removeDuplicatesWeb(); };
     document.getElementById("mmSamples").onclick = () => { closeModal(); loadSampleProfiles(); };
     document.getElementById("mmExport").onclick = () => { closeModal(); exportBackup(); };
     document.getElementById("mmImport").onclick = () => { closeModal(); triggerJsonImport(); };
@@ -881,16 +986,12 @@
   document.getElementById("btnAdvTop").addEventListener("click", () => { state.advanced = !state.advanced; saveState(); renderAll(); });
   document.getElementById("modalClose").addEventListener("click", closeModal);
   document.getElementById("modalScrim").addEventListener("click", e => { if (e.target.id === "modalScrim") closeModal(); });
-  document.getElementById("globalSearch").addEventListener("input", e => {
-    state.search = e.target.value;
-    if (state.tab !== "configs" && state.search) { state.tab = "configs"; renderAll(); }
-    else if (state.tab === "configs") renderConfigs();
-  });
 
   document.addEventListener("keydown", e => {
     if (e.key === "Escape") closeModal();
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
-      e.preventDefault(); state.tab = "configs"; renderAll(); document.getElementById("globalSearch").focus();
+      e.preventDefault(); state.tab = "configs"; searchExpanded = true; renderAll();
+      const el = document.getElementById("inlineCfgSearch"); if (el) el.focus();
     } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "l") {
       e.preventDefault(); state.theme = state.theme === "light" ? "dark" : "light"; saveState(); renderAll();
     }
