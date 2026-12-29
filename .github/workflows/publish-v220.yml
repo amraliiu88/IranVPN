@@ -1,0 +1,56 @@
+name: Publish v2.2.0 Pre-release Assets
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/publish-v220.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: v2.2.0
+    steps:
+      - name: Download verified v2.2.0 assets and upload to GitHub Pre-release
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/rel && cd /tmp/rel
+          dl() {
+            local name="$1" id="$2" expected="$3"
+            echo "Downloading $name ($id)..."
+            curl -fSL --retry 4 --retry-delay 3 -o "$name" "https://drive.usercontent.google.com/download?id=${id}&export=download&confirm=t"
+            local actual
+            actual=$(sha256sum "$name" | awk '{print $1}')
+            echo "SHA256 $name: $actual (expected $expected)"
+            test "$actual" = "$expected"
+            echo "$actual  $name" >> SHA256SUMS-v2.2.0.txt
+          }
+          : > SHA256SUMS-v2.2.0.txt
+          dl "IranVPN-Android-arm64-v8a.apk" "1FDZj5CxiSVi4tHvNzCMCtkBoTewqyb6S" "206fd4e7e3f5d828b038a46c82b49721e522c5916d80b09f9e80fc2997951a1d"
+          dl "IranVPN-Android-armeabi-v7a.apk" "1d1i3irc6r-zpU8CKFEEgOxYdSkMtPQkT" "5adda3bfeb6db65f54f0164b988e2a0dca8c25718b4fafaedcc2f9c0d78b419b"
+          dl "IranVPN-Android-Universal.apk" "1QLDh_ppPnhZrY0FE16r0_OT9UXx_hjX9" "5db29db0987a79aab7df273427434290ce29ea902e6a73931f8e6b0d6ae73ff8"
+          dl "IranVPN-Linux-amd64.deb" "1fp3Q4IqVAmhvL-1-0zd4_AiJHfXHr3uA" "0866a824d48dce1431626a6f09fdd07b1fa0614ad029fda3809cf4938499559b"
+          dl "IranVPN-Linux-arm64.deb" "1cUGUbiL7QBDKeXp69qMEhRGbvEnu4yV4" "73b94cbc07b99c9f21539d113e53bea2426faea9e2600a7372e1772dda1954ff"
+          dl "IranVPN-macOS-arm64.dmg" "1RYOXPmRR8gIvP-TDn9yiReUm3DyirHiD" "29db4496159088afcad3cf061b320dd6d943a28d361dd8100c5d54503bc141d4"
+          dl "IranVPN-macOS-x64.dmg" "14ptM4Qkc_Ym24tw4fGBcge6f8ufFKJSh" "e944a4e33f107bcad23d2979b2ce7b56084b38f0f0317d3ffcb5e06c04b9b9a7"
+          dl "IranVPN-Windows-ARM64-Setup.exe" "1RpUf9OV6Qkb1dH33K73NdF4c39Jyy2yB" "9687d062724e613caa7dd246afb463e8903c492302677a6c1a80dec92591b1b2"
+          dl "IranVPN-Windows-x64-Setup.exe" "14eS155KDuD29D_o--h3kMPtqejwyk9GB" "bd7eb89dab58cc8d96ff0600e57d834b773fa4a6ff984462f1b937b94bb0a483"
+          dl "IranVPN-Windows-x86-Setup.exe" "1bFX7rOxP2Fu9kQSQFeARGhwLSvzyApvN" "416aba633bd60abd2e7162f785dcc7c3cce96ad93ac669ece3772f0346eece22"
+          ls -lh
+          gh release upload "$TAG" --repo "${{ github.repository }}" --clobber \
+            "IranVPN-Android-arm64-v8a.apk" \
+            "IranVPN-Android-armeabi-v7a.apk" \
+            "IranVPN-Android-Universal.apk" \
+            "IranVPN-Linux-amd64.deb" \
+            "IranVPN-Linux-arm64.deb" \
+            "IranVPN-macOS-arm64.dmg" \
+            "IranVPN-macOS-x64.dmg" \
+            "IranVPN-Windows-ARM64-Setup.exe" \
+            "IranVPN-Windows-x64-Setup.exe" \
+            "IranVPN-Windows-x86-Setup.exe" \
+            "SHA256SUMS-v2.2.0.txt"
