@@ -240,7 +240,12 @@ public sealed class MainWindow : Window
     private Border BuildSplashOverlay()
     {
         var logo = _logoBitmap != null
-            ? (Control)new Image { Source = _logoBitmap, Width = 126, Height = 126, HorizontalAlignment = HorizontalAlignment.Center }
+            ? (Control)new Border
+            {
+                Width = 126, Height = 126, CornerRadius = new CornerRadius(26), ClipToBounds = true,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Child = new Image { Source = _logoBitmap, Width = 126, Height = 126, Stretch = Stretch.UniformToFill }
+            }
             : new Border { Width = 96, Height = 96, CornerRadius = new CornerRadius(24), Background = AccentBrush };
 
         var sp = new StackPanel
@@ -418,8 +423,13 @@ public sealed class MainWindow : Window
 
     private Control BuildBrandHeader(bool compact)
     {
+        var sz = compact ? 38 : 44;
         var logo = _logoBitmap != null
-            ? (Control)new Image { Source = _logoBitmap, Width = compact ? 38 : 44, Height = compact ? 38 : 44 }
+            ? (Control)new Border
+            {
+                Width = sz, Height = sz, CornerRadius = new CornerRadius(10), ClipToBounds = true,
+                Child = new Image { Source = _logoBitmap, Width = sz, Height = sz, Stretch = Stretch.UniformToFill }
+            }
             : new Border { Width = 38, Height = 38, CornerRadius = new CornerRadius(10), Background = AccentBrush };
 
         var credit = new TextBlock
