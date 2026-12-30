@@ -1,0 +1,400 @@
+name: Verify & Publish Iran VPN v2.2.1 Pre-release
+on:
+  push:
+    branches: [fix/v2.2.1-regression]
+    paths:
+      - '.github/workflows/v221-verify-and-publish.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  stage-and-verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Download all 11 v2.2.1 files from temporary Drive staging & verify SHA-256
+        run: |
+          pip install -q gdown
+          mkdir -p /tmp/v221 && cd /tmp/v221
+          gdown -O IranVPN-Windows-x64-Setup.exe     "https://drive.google.com/uc?id=14gxR09PGM4G67tm-sK_JNi3OBkO1nmQd"
+          gdown -O IranVPN-Windows-ARM64-Setup.exe   "https://drive.google.com/uc?id=1xUVUCi1b4iHMY9cfmvKg4nY1qQ2CP2C0"
+          gdown -O IranVPN-Windows-x86-Setup.exe     "https://drive.google.com/uc?id=1sVF6Rt1FTS0cBOrN6gtmgwdEiuPlAAPr"
+          gdown -O IranVPN-Linux-amd64.deb           "https://drive.google.com/uc?id=183PVjt_wM9HONHxyW4LMjDUHqzCmBWdi"
+          gdown -O IranVPN-Linux-arm64.deb           "https://drive.google.com/uc?id=1roXuGBS2XCSvog1l2zusMsi8DuFgnEL0"
+          gdown -O IranVPN-macOS-arm64.dmg           "https://drive.google.com/uc?id=14JnMXx87eGIVYXT4rB9bA9RQbjzQ4_W4"
+          gdown -O IranVPN-macOS-x64.dmg             "https://drive.google.com/uc?id=1I5aRtBofaRV9knNoZgArWCnNv9Shs8iT"
+          gdown -O IranVPN-Android-Universal.apk     "https://drive.google.com/uc?id=1fj540WHM3Dolj9yJgqgkFax8pYgpUrKY"
+          gdown -O IranVPN-Android-arm64-v8a.apk     "https://drive.google.com/uc?id=1qj7bs4WkY7UqmdYQTM5Y5K12RON9mROZ"
+          gdown -O IranVPN-Android-armeabi-v7a.apk   "https://drive.google.com/uc?id=1yk5PPBVxJymhR-9Z04ZXdxr-jFKzeN3q"
+          gdown -O SHA256SUMS-v2.2.1.txt             "https://drive.google.com/uc?id=1aRVWOVj82cKPWeDAMVqkBBh6-bhFOAyU"
+          ls -lh
+          sha256sum -c SHA256SUMS-v2.2.1.txt
+      - name: Share Windows x64 EXE & Android APKs to test jobs
+        uses: actions/upload-artifact@v4
+        with:
+          name: v221-test-binaries
+          path: |
+            /tmp/v221/IranVPN-Windows-x64-Setup.exe
+            /tmp/v221/IranVPN-Android-Universal.apk
+            /tmp/v221/IranVPN-Android-arm64-v8a.apk
+            /tmp/v221/IranVPN-Android-armeabi-v7a.apk
+            /tmp/v221/SHA256SUMS-v2.2.1.txt
+          retention-days: 1
+
+  windows-ui-regression:
+    needs: stage-and-verify
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Download v2.2.1 test binaries
+        uses: actions/download-artifact@v4
+        with:
+          name: v221-test-binaries
+          path: D:\v221
+      - name: Install, UI click-through, loopback connect/disconnect, and v2.0.0/v2.2.0 upgrade tests
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          Add-Type @"
+            using System;
+            using System.Runtime.InteropServices;
+            public struct POINT { public int X, Y; }
+            public struct RECT { public int Left, Top, Right, Bottom; }
+            public class Win32 {
+              [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref POINT p);
+              [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out RECT r);
+              [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+              [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+              [DllImport("user32.dll")] public static extern void mouse_event(int f, int dx, int dy, int d, int e);
+              [DllImport("user32.dll")] public static extern void keybd_event(byte bVk, byte bScan, int dwFlags, int dwExtraInfo);
+            }
+          "@
+
+          function Get-VaultPath {
+            $p1 = "C:\Program Files\IranVPN\data\vault.json"
+            $p2 = "$env:LOCALAPPDATA\IranVPN\data\vault.json"
+            $p3 = "$env:APPDATA\IranVPN\data\vault.json"
+            foreach ($p in @($p1, $p2, $p3)) {
+              if (Test-Path $p) { return $p }
+            }
+            return $null
+          }
+
+          function Get-CrashLogs {
+            $hits = @()
+            foreach ($p in @("C:\Program Files\IranVPN\data\crash.log", "$env:LOCALAPPDATA\IranVPN\data\crash.log", "$env:APPDATA\IranVPN\data\crash.log")) {
+              if (Test-Path $p) { $hits += $p }
+            }
+            return $hits
+          }
+
+          function Run-ClickRegression($label, $appExe, $extraArgs) {
+            Write-Host "=== UI REGRESSION: $label ==="
+            wevtutil cl Application 2>$null
+            $argsList = @("--skip-splash") + $extraArgs
+            $proc = Start-Process -FilePath $appExe -ArgumentList $argsList -PassThru
+            Start-Sleep -Seconds 5
+            if ($proc.HasExited) { throw "$label: Exited prematurely! ExitCode=$($proc.ExitCode)" }
+
+            # Wait up to 8s for MainWindowHandle
+            $hwnd = [IntPtr]::Zero
+            for ($i = 0; $i -lt 16; $i++) {
+              $proc.Refresh()
+              if ($proc.HasExited) { throw "$label: Exited while waiting for window! ExitCode=$($proc.ExitCode)" }
+              if ($proc.MainWindowHandle -ne [IntPtr]::Zero) { $hwnd = $proc.MainWindowHandle; break }
+              Start-Sleep -Milliseconds 500
+            }
+            if ($hwnd -eq [IntPtr]::Zero) { throw "$label: MainWindowHandle remained zero!" }
+
+            $pt = New-Object POINT; $pt.X = 0; $pt.Y = 0
+            [Win32]::ClientToScreen($hwnd, [ref]$pt) | Out-Null
+            $cr = New-Object RECT
+            [Win32]::GetClientRect($hwnd, [ref]$cr) | Out-Null
+            $cw = $cr.Right - $cr.Left; $ch = $cr.Bottom - $cr.Top
+            Write-Host "CANVAS origin=($($pt.X),$($pt.Y)) size=${cw}x${ch}"
+            [Win32]::SetForegroundWindow($hwnd) | Out-Null
+            Start-Sleep -Milliseconds 400
+
+            function ClickClient($cx, $cy, $stepName, $waitMs = 600) {
+              $proc.Refresh()
+              if ($proc.HasExited) { throw "$label: CRASHED before $stepName! ExitCode=$($proc.ExitCode)" }
+              [Win32]::SetCursorPos($pt.X + $cx, $pt.Y + $cy) | Out-Null
+              [Win32]::mouse_event(0x0002, 0, 0, 0, 0)
+              [Win32]::mouse_event(0x0004, 0, 0, 0, 0)
+              Start-Sleep -Milliseconds $waitMs
+              $proc.Refresh()
+              Write-Host "  CLICK $stepName ($cx,$cy) ALIVE=$(!$proc.HasExited)"
+              if ($proc.HasExited) { throw "$label: CRASHED after $stepName! ExitCode=$($proc.ExitCode)" }
+            }
+
+            ClickClient 100 158 "Configs"
+            ClickClient ($cw - 76) 35 "Magnifier"
+            ClickClient ($cw - 36) 35 "AddPlus"
+            [Win32]::keybd_event(0x1B, 0, 0, 0); [Win32]::keybd_event(0x1B, 0, 2, 0); Start-Sleep -Milliseconds 300
+            ClickClient 100 204 "SpeedTest"
+            ClickClient 100 250 "Settings"
+            ClickClient 100 112 "Home"
+            ClickClient (206 + [int](($cw - 206) * 0.22)) ([int]($ch * 0.44)) "ConnectOrb" 1200
+            for ($r = 0; $r -lt 3; $r++) {
+              ClickClient 100 158 "R${r}_Configs" 350
+              ClickClient 100 204 "R${r}_SpeedTest" 350
+              ClickClient 100 250 "R${r}_Settings" 350
+              ClickClient 100 112 "R${r}_Home" 350
+            }
+            # Disconnect attempt / second orb click
+            ClickClient (206 + [int](($cw - 206) * 0.22)) ([int]($ch * 0.44)) "ConnectOrb2" 700
+            $proc.Refresh()
+            if ($proc.HasExited) { throw "$label: Crashed at end!" }
+            Stop-Process -Id $proc.Id -Force
+            Start-Sleep -Milliseconds 800
+
+            $crashes = Get-CrashLogs
+            if ($crashes.Count -gt 0) {
+              foreach ($c in $crashes) { Write-Host "=== CRASH LOG $c ==="; Get-Content $c }
+              throw "$label: crash.log detected!"
+            }
+            $errs = Get-WinEvent -FilterHashtable @{LogName='Application'; Level=1,2} -MaxEvents 10 -ErrorAction SilentlyContinue |
+              Where-Object { $_.Message -match "IranVPN" -or $_.ProviderName -eq ".NET Runtime" }
+            if ($errs) {
+              $errs | Format-List TimeCreated, ProviderName, Id, Message | Out-String | Write-Host
+              throw "$label: Windows Application Event Log error detected!"
+            }
+            Write-Host "  PASS: $label"
+          }
+
+          $exe221 = "D:\v221\IranVPN-Windows-x64-Setup.exe"
+          $appExe = "C:\Program Files\IranVPN\IranVPN.exe"
+
+          # --- TEST 1: Clean install v2.2.1 ---
+          $p = Start-Process -FilePath $exe221 -ArgumentList "/S" -Wait -PassThru
+          Write-Host "CLEAN_INSTALL_EXIT=$($p.ExitCode)"
+          if ($p.ExitCode -ne 0) { throw "Clean install failed: $($p.ExitCode)" }
+          $ver = (Get-Item $appExe).VersionInfo.ProductVersion
+          Write-Host "EXE_PRODUCT_VERSION=$ver"
+          if ($ver -notlike "2.2.1*") { throw "Expected ProductVersion 2.2.1, got $ver" }
+          if (Test-Path "C:\Program Files\IranVPN\data\install-report.txt") { Get-Content "C:\Program Files\IranVPN\data\install-report.txt" }
+          & $appExe --version
+          Run-ClickRegression "Clean-v2.2.1" $appExe @()
+
+          # --- TEST 2: Import controlled loopback SOCKS5 config + Connect/Disconnect ---
+          $cfgFile = "D:\v221\loopback-socks5.txt"
+          "socks5://127.0.0.1:18080#CI-Loopback-Test" | Out-File -FilePath $cfgFile -Encoding ASCII
+          Run-ClickRegression "Import-Connect-Disconnect-v2.2.1" $appExe @("--import-file=$cfgFile")
+          $vp = Get-VaultPath
+          Write-Host "VAULT_AFTER_IMPORT=$vp"
+          if (!$vp) { throw "vault.json missing after import!" }
+          $len1 = (Get-Item $vp).Length
+          Write-Host "VAULT_SIZE_BYTES=$len1"
+          if ($len1 -lt 10) { throw "vault.json unexpectedly empty!" }
+
+          # --- TEST 3: Upgrade from v2.0.0 -> v2.2.1 preserving vault.json ---
+          $exe200 = "$env:TEMP\IranVPN-v200-x64.exe"
+          curl.exe -fSL -o $exe200 "https://github.com/amraliiu88/IranVPN/releases/download/v2.0.0/IranVPN-Windows-x64-Setup.exe"
+          Remove-Item -Path "C:\Program Files\IranVPN\data\*" -Recurse -Force -ErrorAction SilentlyContinue
+          Remove-Item -Path "$env:LOCALAPPDATA\IranVPN\data\*" -Recurse -Force -ErrorAction SilentlyContinue
+          $p200 = Start-Process -FilePath $exe200 -ArgumentList "/S" -Wait -PassThru
+          Write-Host "V200_INSTALL_EXIT=$($p200.ExitCode)"
+          $seedProc = Start-Process -FilePath $appExe -ArgumentList "--skip-splash","--import-file=$cfgFile" -PassThru
+          Start-Sleep -Seconds 5
+          if (!$seedProc.HasExited) { Stop-Process -Id $seedProc.Id -Force; Start-Sleep -Milliseconds 800 }
+          $vpBefore = Get-VaultPath
+          if (!$vpBefore) { throw "v2.0.0 failed to create vault.json before upgrade!" }
+          $hashBefore = (Get-FileHash $vpBefore -Algorithm SHA256).Hash
+          Write-Host "V200_VAULT_BEFORE=$vpBefore SHA256=$hashBefore"
+          $pUpg200 = Start-Process -FilePath $exe221 -ArgumentList "/S" -Wait -PassThru
+          Write-Host "UPGRADE_V200_TO_V221_EXIT=$($pUpg200.ExitCode)"
+          $vpAfter = Get-VaultPath
+          if (!$vpAfter) { throw "vault.json LOST during v2.0.0 -> v2.2.1 upgrade!" }
+          $hashAfter = (Get-FileHash $vpAfter -Algorithm SHA256).Hash
+          Write-Host "V221_VAULT_AFTER_V200=$vpAfter SHA256=$hashAfter"
+          if ($hashBefore -ne $hashAfter) { throw "vault.json changed during v2.0.0 -> v2.2.1 upgrade!" }
+          Run-ClickRegression "Upgrade-v2.0.0-to-v2.2.1" $appExe @()
+
+          # --- TEST 4: Upgrade from v2.2.0 -> v2.2.1 preserving vault.json ---
+          $exe220 = "$env:TEMP\IranVPN-v220-x64.exe"
+          curl.exe -fSL -o $exe220 "https://github.com/amraliiu88/IranVPN/releases/download/v2.2.0/IranVPN-Windows-x64-Setup.exe"
+          Remove-Item -Path "C:\Program Files\IranVPN\data\*" -Recurse -Force -ErrorAction SilentlyContinue
+          Remove-Item -Path "$env:LOCALAPPDATA\IranVPN\data\*" -Recurse -Force -ErrorAction SilentlyContinue
+          $p220 = Start-Process -FilePath $exe220 -ArgumentList "/S" -Wait -PassThru
+          Write-Host "V220_INSTALL_EXIT=$($p220.ExitCode)"
+          $seedProc2 = Start-Process -FilePath $appExe -ArgumentList "--skip-splash","--import-file=$cfgFile" -PassThru
+          Start-Sleep -Seconds 5
+          if (!$seedProc2.HasExited) { Stop-Process -Id $seedProc2.Id -Force; Start-Sleep -Milliseconds 800 }
+          $vpBefore2 = Get-VaultPath
+          if (!$vpBefore2) { throw "v2.2.0 failed to create vault.json before upgrade!" }
+          $hashBefore2 = (Get-FileHash $vpBefore2 -Algorithm SHA256).Hash
+          Write-Host "V220_VAULT_BEFORE=$vpBefore2 SHA256=$hashBefore2"
+          $pUpg220 = Start-Process -FilePath $exe221 -ArgumentList "/S" -Wait -PassThru
+          Write-Host "UPGRADE_V220_TO_V221_EXIT=$($pUpg220.ExitCode)"
+          $vpAfter2 = Get-VaultPath
+          if (!$vpAfter2) { throw "vault.json LOST during v2.2.0 -> v2.2.1 upgrade!" }
+          $hashAfter2 = (Get-FileHash $vpAfter2 -Algorithm SHA256).Hash
+          Write-Host "V221_VAULT_AFTER_V220=$vpAfter2 SHA256=$hashAfter2"
+          if ($hashBefore2 -ne $hashAfter2) { throw "vault.json changed during v2.2.0 -> v2.2.1 upgrade!" }
+          Run-ClickRegression "Upgrade-v2.2.0-to-v2.2.1" $appExe @()
+          Write-Host "ALL_WINDOWS_UI_REGRESSIONS=PASS"
+
+  android-api35-regression:
+    needs: stage-and-verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Enable KVM perms
+        run: |
+          if [ -e /dev/kvm ]; then
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+            sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          fi
+      - name: Download v2.2.1 APKs
+        uses: actions/download-artifact@v4
+        with:
+          name: v221-test-binaries
+          path: /tmp/v221
+      - name: Download historical APKs for upgrade matrix
+        run: |
+          mkdir -p /tmp/old && cd /tmp/old
+          curl -fSL -o v103.apk "https://github.com/amraliiu88/IranVPN/releases/download/v1.0.3/IranVPN-Android.apk"
+          curl -fSL -o v200.apk "https://github.com/amraliiu88/IranVPN/releases/download/v2.0.0/IranVPN-Android.apk"
+          curl -fSL -o v210.apk "https://github.com/amraliiu88/IranVPN/releases/download/v2.1.0-android/IranVPN-Android.apk"
+          curl -fSL -o v220.apk "https://github.com/amraliiu88/IranVPN/releases/download/v2.2.0/IranVPN-Android-Universal.apk"
+      - name: Clean install, tab taps, widget export check, and full upgrade matrix (API 35)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: |
+            set -e
+            echo "=== CLEAN INSTALL v2.2.1 Universal ==="
+            adb logcat -c
+            adb install /tmp/v221/IranVPN-Android-Universal.apk
+            adb shell am start -n org.omnitunnel.vpn/.MainActivity
+            sleep 5
+            PID=$(adb shell pidof org.omnitunnel.vpn | tr -d '\r')
+            echo "CLEAN_PID=$PID"
+            test -n "$PID"
+            # Tap across bottom bar slots (Home/Configs/Speed/Settings)
+            adb shell input tap 400 2250; sleep 1
+            adb shell input tap 680 2250; sleep 1
+            adb shell input tap 950 2250; sleep 1
+            adb shell input tap 135 2250; sleep 1
+            PID2=$(adb shell pidof org.omnitunnel.vpn | tr -d '\r')
+            echo "POST_TAP_PID=$PID2"
+            test -n "$PID2"
+            echo "=== PACKAGE & WIDGET CHECK ==="
+            adb shell dumpsys package org.omnitunnel.vpn | grep -E "versionCode|versionName|minSdk|targetSdk|IranVpnWidget" | head -n 20
+            adb shell dumpsys appwidget | grep -i -A 3 "IranVpnWidgetProvider"
+            ERRS=$(adb logcat -d -s AndroidRuntime:E | grep -i "omnitunnel" || true)
+            echo "ANDROID_RUNTIME_ERRS=$ERRS"
+            test -z "$ERRS"
+
+            for tag in v103 v200 v210 v220; do
+              echo "=== UPGRADE $tag -> v2.2.1 ==="
+              adb uninstall org.omnitunnel.vpn
+              adb install /tmp/old/${tag}.apk
+              adb install -r /tmp/v221/IranVPN-Android-Universal.apk
+              VER=$(adb shell dumpsys package org.omnitunnel.vpn | grep "versionName=" | head -n 1 | tr -d '\r')
+              echo "AFTER_${tag}_UPGRADE: $VER"
+              echo "$VER" | grep -q "2.2.1"
+              adb shell am start -n org.omnitunnel.vpn/.MainActivity
+              sleep 4
+              UPID=$(adb shell pidof org.omnitunnel.vpn | tr -d '\r')
+              echo "UPGRADE_${tag}_PID=$UPID"
+              test -n "$UPID"
+            done
+            echo "ALL_ANDROID_API35_TESTS=PASS"
+
+  android-api28-regression:
+    needs: stage-and-verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Enable KVM perms
+        run: |
+          if [ -e /dev/kvm ]; then
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+            sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          fi
+      - name: Download v2.2.1 APKs
+        uses: actions/download-artifact@v4
+        with:
+          name: v221-test-binaries
+          path: /tmp/v221
+      - name: Clean install & launch on Android 9 (API 28)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 28
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          script: |
+            set -e
+            echo "=== CLEAN INSTALL v2.2.1 Universal on API 28 ==="
+            adb logcat -c
+            adb install /tmp/v221/IranVPN-Android-Universal.apk
+            adb shell am start -n org.omnitunnel.vpn/.MainActivity
+            sleep 5
+            PID=$(adb shell pidof org.omnitunnel.vpn | tr -d '\r')
+            echo "API28_PID=$PID"
+            test -n "$PID"
+            ERRS=$(adb logcat -d -s AndroidRuntime:E | grep -i "omnitunnel" || true)
+            echo "API28_RUNTIME_ERRS=$ERRS"
+            test -z "$ERRS"
+            echo "ALL_ANDROID_API28_TESTS=PASS"
+
+  publish-prerelease:
+    needs: [stage-and-verify, windows-ui-regression, android-api35-regression, android-api28-regression]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Download & verify all 11 files
+        run: |
+          pip install -q gdown
+          mkdir -p /tmp/pub && cd /tmp/pub
+          gdown -O IranVPN-Windows-x64-Setup.exe     "https://drive.google.com/uc?id=14gxR09PGM4G67tm-sK_JNi3OBkO1nmQd"
+          gdown -O IranVPN-Windows-ARM64-Setup.exe   "https://drive.google.com/uc?id=1xUVUCi1b4iHMY9cfmvKg4nY1qQ2CP2C0"
+          gdown -O IranVPN-Windows-x86-Setup.exe     "https://drive.google.com/uc?id=1sVF6Rt1FTS0cBOrN6gtmgwdEiuPlAAPr"
+          gdown -O IranVPN-Linux-amd64.deb           "https://drive.google.com/uc?id=183PVjt_wM9HONHxyW4LMjDUHqzCmBWdi"
+          gdown -O IranVPN-Linux-arm64.deb           "https://drive.google.com/uc?id=1roXuGBS2XCSvog1l2zusMsi8DuFgnEL0"
+          gdown -O IranVPN-macOS-arm64.dmg           "https://drive.google.com/uc?id=14JnMXx87eGIVYXT4rB9bA9RQbjzQ4_W4"
+          gdown -O IranVPN-macOS-x64.dmg             "https://drive.google.com/uc?id=1I5aRtBofaRV9knNoZgArWCnNv9Shs8iT"
+          gdown -O IranVPN-Android-Universal.apk     "https://drive.google.com/uc?id=1fj540WHM3Dolj9yJgqgkFax8pYgpUrKY"
+          gdown -O IranVPN-Android-arm64-v8a.apk     "https://drive.google.com/uc?id=1qj7bs4WkY7UqmdYQTM5Y5K12RON9mROZ"
+          gdown -O IranVPN-Android-armeabi-v7a.apk   "https://drive.google.com/uc?id=1yk5PPBVxJymhR-9Z04ZXdxr-jFKzeN3q"
+          gdown -O SHA256SUMS-v2.2.1.txt             "https://drive.google.com/uc?id=1aRVWOVj82cKPWeDAMVqkBBh6-bhFOAyU"
+          sha256sum -c SHA256SUMS-v2.2.1.txt
+      - name: Create v2.2.1 Pre-release (keeps v1.0.3 as Latest and preserves all old releases)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd /tmp/pub
+          cat > notes.md <<'NOTES'
+          ## Iran VPN v2.2.1 — Urgent Regression Correction Candidate (Pre-release)
+
+          This **Pre-release** keeps **v1.0.3 as Latest** and leaves all older releases (`v1.0.0`–`v2.2.0`) untouched.
+
+          ### Root Causes Fixed
+          1. **Windows `v2.2.0` crash (`0xe0434352`):** Diagnosed on `windows-latest` (`System.InvalidOperationException: The Control already has a parent.` inside `Decorator.set_Child` ← `MainWindow.BuildShell()` in the `bd2b97f` rewrite). Fixed by rebuilding `fix/v2.2.1-regression` directly on top of the user-confirmed working `v2.0.0` baseline (`33a923c39be77ab684e16eec084a3468c3e397fe`) with narrow, isolated commits (`dbef2f9`–`022d51c`).
+          2. **Desktop Crash Logging:** Added global redacted exception logging (`AppDomain`, `TaskScheduler`, `Dispatcher.UIThread`) → `data/crash.log`.
+          3. **Desktop Version Bump:** Fixed PE/Assembly version (`2.0.0.0` → `2.2.1`).
+          4. **Android Widget Export & Toggle Safety:** Fixed `IranVpnWidgetProvider` (`android:exported="false"` → `"true"` strictly for `APPWIDGET_UPDATE`) and isolated toggle clicks to non-exported `IranVpnWidgetToggleReceiver` with `goAsync()` safety.
+          5. **Android NDT7 SpeedTest Bug:** Fixed `openNdt7WebSocket()` throwing away prefetched initial WebSocket frames via `BufferedInputStream(4096)` (restored `SpeedTestEngineTest 3/3`).
+          6. **Android Signatures & Monotonic Version:** `versionCode=6`, `versionName=2.2.1`, `minSdk=24`, `targetSdk=35`, `v1+v2+v3` valid with original project cert (`ee9e2904a85f3c836a0651c81840510207664aee9a9fb5477ea5094db0e7ae5b`).
+
+          ### Honest Untested / Known Limitations
+          - **Physical Android phone / physical Windows / physical macOS / physical ARM64:** Not tested on real user hardware in this environment. If Android still displays "App not installed" on your phone, please share `adb install` output (common causes: mismatched ABI split if not using Universal, pre-existing differently signed APK, Play Protect/OEM blocker, or strict 16KB page-size check on `libsingbox.so` `PT_LOAD=4096`).
+          - **Android 12+ L2TP/IPsec** is unavailable without root/native VPN profile APIs; **encrypted proprietary NPV Tunnel formats** cannot be imported without bypassing encryption.
+          - **`libsingbox.so` (64-bit):** `PT_LOAD` alignment is `4096` (compressed via `extractNativeLibs=true`; `zipalign -P 16` passes).
+          NOTES
+          gh release create v2.2.1 \
+            --repo "${{ github.repository }}" \
+            --target "${{ github.sha }}" \
+            --title "Iran VPN v2.2.1 (Pre-release — Windows Crash Fix, Widget Export & NDT7 Fix)" \
+            --notes-file notes.md \
+            --prerelease \
+            --latest=false \
+            IranVPN-* SHA256SUMS-v2.2.1.txt
