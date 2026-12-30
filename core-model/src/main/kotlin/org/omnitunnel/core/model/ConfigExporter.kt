@@ -3,7 +3,6 @@ package org.omnitunnel.core.model
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.net.URLEncoder
-import java.util.Base64
 
 object ConfigExporter {
     fun toShareLink(profile: VpnProfile): String? {
@@ -50,7 +49,7 @@ object ConfigExporter {
                     put("alpn", c.alpn)
                     put("fp", c.fingerprint.id)
                 }.toString()
-                "vmess://" + Base64.getEncoder().withoutPadding().encodeToString(obj.toByteArray(Charsets.UTF_8))
+                "vmess://" + Base64Compat.encodeNoPad(obj.toByteArray(Charsets.UTF_8))
             }
 
             is TrojanConfig -> {
@@ -66,8 +65,7 @@ object ConfigExporter {
             }
 
             is ShadowsocksConfig -> {
-                val userInfo = Base64.getUrlEncoder().withoutPadding()
-                    .encodeToString("${c.method}:${c.password}".toByteArray(Charsets.UTF_8))
+                val userInfo = Base64Compat.encodeUrlNoPad("${c.method}:${c.password}".toByteArray(Charsets.UTF_8))
                 val q = buildList {
                     if (c.plugin.isNotBlank()) {
                         val p = if (c.pluginOpts.isNotBlank()) "${c.plugin};${c.pluginOpts}" else c.plugin

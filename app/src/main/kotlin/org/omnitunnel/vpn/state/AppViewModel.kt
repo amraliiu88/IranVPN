@@ -115,6 +115,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val _locatingSpeedServers = MutableStateFlow(false)
     val locatingSpeedServers: StateFlow<Boolean> = _locatingSpeedServers.asStateFlow()
 
+    private val _speedTestDirectRoute = MutableStateFlow(false)
+    val speedTestDirectRoute: StateFlow<Boolean> = _speedTestDirectRoute.asStateFlow()
+
     private val _toastMessage = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val toastMessage = _toastMessage.asSharedFlow()
 
@@ -130,15 +133,21 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         viewModelScope.launch {
+            val isFirstRun = !app.vaultExists()
             val snap = vault.load()
+            val initPrefs = if (isFirstRun && app.isWeakDevice()) {
+                snap.preferences.copy(matteLowPowerMode = true, reduceMotion = true).also {
+                    vault.savePreferences(it)
+                }
+            } else snap.preferences
             app.updateProfilesCache(snap.profiles)
             _subscriptions.value = snap.subscriptions
-            _prefs.value = snap.preferences
-            _selectedProfileId.value = snap.preferences.selectedProfileId
+            _prefs.value = initPrefs
+            _selectedProfileId.value = initPrefs.selectedProfileId
                 ?: snap.profiles.firstOrNull { it.protocol.isConnectable }?.id
                 ?: snap.profiles.firstOrNull()?.id
 
-            if (snap.preferences.autoConnectOnLaunch) {
+            if (initPrefs.autoConnectOnLaunch) {
                 selectedConnectableProfile()?.let { p ->
                     if (!p.quota.isExhausted && VpnService.prepare(app) == null) {
                         connect(p)
@@ -332,6 +341,26 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             val item = batch.incomplete.first()
             item.profile?.let { p ->
                 _editorState.value = UiEditorState(profile = p, missingFields = item.missingFields, isNew = true, startInAdvanced = true)
+                return
+            }
+        }
+
+        val subUrls = batch.subscriptions.distinct()
+        if (subUrls.isNotEmpty()) {
+            subUrls.forEach { subUrl ->
+                if (subUrl.startsWith("https://", ignoreCase = true) || subUrl.startsWith("http://", ignoreCase = true)) {
+                    val existing = _subscriptions.value.firstOrNull { it.url.equals(subUrl, ignoreCase = true) }
+                    if (existing != null) {
+                        refreshSubscription(existing)
+                    } else if (subUrl.startsWith("https://", ignoreCase = true)) {
+                        addSubscription("Subscription", subUrl)
+                    }
+                }
+            }
+            if (batch.imported.isEmpty() && batch.incomplete.isEmpty() && batch.invalid.isEmpty() && batch.incompatible.isEmpty() && batch.duplicates.isEmpty()) {
+                _toastMessage.tryEmit(
+                    if (_prefs.value.language == "fa") "در حال دریافت اشتراک از لینک..." else "Fetching subscription URL..."
+                )
                 return
             }
         }
@@ -726,9 +755,24 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun deleteSubscription(id: String) {
+        val current = profiles.value
+        val removed = current.filter { it.subscriptionId == id }
+        val kept = current.filterNot { it.subscriptionId == id }
+        if (removed.isNotEmpty()) {
+            setProfiles(kept)
+            if (_selectedProfileId.value in removed.map { it.id }) {
+                _selectedProfileId.value = kept.firstOrNull()?.id
+            }
+        }
         val next = _subscriptions.value.filterNot { it.id == id }
         _subscriptions.value = next
         viewModelScope.launch { vault.saveSubscriptions(next) }
+        _toastMessage.tryEmit(
+            if (_prefs.value.language == "fa")
+                "اشتراک حذف شد (${removed.size} کانفیگ اختصاصی حذف، ${kept.size} حفظ شد)"
+            else
+                "Subscription deleted (${removed.size} removed, ${kept.size} preserved)"
+        )
     }
 
     suspend fun exportBackupJson(): String = vault.exportBackupJson()
@@ -773,6 +817,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         updatePrefs { it.copy(mlabConsentGiven = true) }
     }
 
+    fun setSpeedTestDirectRoute(direct: Boolean) {
+        _speedTestDirectRoute.value = direct
+    }
+
     fun selectSpeedServer(server: SpeedTestServer?) {
         _selectedSpeedServer.value = server
     }
@@ -799,7 +847,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         _locatingSpeedServers.value = true
         viewModelScope.launch {
             try {
-                val proxy = if (tunnelPhase.value == TunnelPhase.CONNECTED) TunnelStateBus.activeLocalSocks else null
+                val proxy = if (tunnelPhase.value == TunnelPhase.CONNECTED && !_speedTestDirectRoute.value) TunnelStateBus.activeLocalSocks else null
                 val res = SpeedTestEngine.discoverServers(socksProxy = proxy)
                 if (res.isSuccess) {
                     val mlabList = res.getOrThrow()
@@ -834,18 +882,28 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 return@launch
             }
 
-            val vpnConnected = currentPhase == TunnelPhase.CONNECTED
+            val tunnelConnected = currentPhase == TunnelPhase.CONNECTED
             val statsSnap = tunnelStats.value
-            val activeId = if (vpnConnected) statsSnap.activeProfileId else null
+            val activeId = if (tunnelConnected) statsSnap.activeProfileId else null
             val activeProf = activeId?.let { id -> profiles.value.firstOrNull { it.id == id } }
-            val localSocks = if (vpnConnected) TunnelStateBus.activeLocalSocks else null
+            val activeSocks = if (tunnelConnected) TunnelStateBus.activeLocalSocks else null
+            val wantDirect = _speedTestDirectRoute.value
+            val bypassProxy = wantDirect && tunnelConnected && activeSocks != null
+            val localSocks = if (bypassProxy) null else activeSocks
+            val vpnActive = tunnelConnected && !bypassProxy
 
-            val routeLabel = if (vpnConnected) {
-                val pName = statsSnap.activeProfileName.ifBlank { activeProf?.name.orEmpty() }
-                val via = if (localSocks != null) "SOCKS5 Tunnel" else "System TUN"
-                "VPN · $pName ($via)"
-            } else {
-                "Direct (${statsSnap.networkLabel.ifBlank { "Internet" }})"
+            val routeLabel = when {
+                bypassProxy -> "Direct (Bypasses VPN Proxy — Real IP Exposed!)"
+                wantDirect && tunnelConnected && activeSocks == null -> {
+                    val pName = statsSnap.activeProfileName.ifBlank { activeProf?.name.orEmpty() }
+                    "VPN TUN · $pName (Disconnect for true Direct)"
+                }
+                vpnActive -> {
+                    val pName = statsSnap.activeProfileName.ifBlank { activeProf?.name.orEmpty() }
+                    val via = if (localSocks != null) "SOCKS5 Tunnel" else "System TUN"
+                    "VPN · $pName ($via)"
+                }
+                else -> "Direct (${statsSnap.networkLabel.ifBlank { "Internet" }})"
             }
 
             // Avoid double-counting bytes for engines whose kernel/TUN counters already emit updateTraffic().
@@ -854,7 +912,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 EngineKind.OPENVPN,
                 EngineKind.OPENCONNECT
             )
-            val shouldReportQuotaManually = vpnConnected && activeId != null && (localSocks != null || !engineSelfCounts)
+            val shouldReportQuotaManually = vpnActive && activeId != null && (localSocks != null || !engineSelfCounts)
             val reportDelta: (Long, Long) -> Unit = { dRx, dTx ->
                 if (shouldReportQuotaManually && activeId != null) {
                     TunnelStateBus.onTrafficDelta?.invoke(activeId, dRx, dTx)
@@ -877,10 +935,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     SpeedTestEngine.runTest(
                         server = custom,
                         phaseDurationMs = 7_000L,
-                        vpnActive = vpnConnected,
+                        vpnActive = vpnActive,
                         vpnProfileName = statsSnap.activeProfileName.ifBlank { activeProf?.name.orEmpty() },
                         routeLabel = routeLabel,
-                        knownExitIp = if (vpnConnected) statsSnap.exitIp else null,
+                        knownExitIp = if (vpnActive) statsSnap.exitIp else null,
                         socksProxy = localSocks,
                         onProgress = { _speedTestProgress.value = it },
                         onTrafficBytes = reportDelta
@@ -890,10 +948,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     SpeedTestEngine.runTest(
                         server = selected,
                         phaseDurationMs = 7_000L,
-                        vpnActive = vpnConnected,
+                        vpnActive = vpnActive,
                         vpnProfileName = statsSnap.activeProfileName.ifBlank { activeProf?.name.orEmpty() },
                         routeLabel = routeLabel,
-                        knownExitIp = if (vpnConnected) statsSnap.exitIp else null,
+                        knownExitIp = if (vpnActive) statsSnap.exitIp else null,
                         socksProxy = localSocks,
                         onProgress = { _speedTestProgress.value = it },
                         onTrafficBytes = reportDelta
@@ -904,10 +962,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     SpeedTestEngine.runAutoCascade(
                         mlabConsentGiven = _prefs.value.mlabConsentGiven,
                         phaseDurationMs = 7_000L,
-                        vpnActive = vpnConnected,
+                        vpnActive = vpnActive,
                         vpnProfileName = statsSnap.activeProfileName.ifBlank { activeProf?.name.orEmpty() },
                         routeLabel = routeLabel,
-                        knownExitIp = if (vpnConnected) statsSnap.exitIp else null,
+                        knownExitIp = if (vpnActive) statsSnap.exitIp else null,
                         socksProxy = localSocks,
                         onProgress = { _speedTestProgress.value = it },
                         onTrafficBytes = reportDelta

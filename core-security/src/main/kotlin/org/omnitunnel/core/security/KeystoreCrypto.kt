@@ -2,9 +2,9 @@ package org.omnitunnel.core.security
 
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import org.omnitunnel.core.model.Base64Compat
 import java.nio.ByteBuffer
 import java.security.KeyStore
-import java.util.Base64
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -60,10 +60,10 @@ class KeystoreCrypto(private val alias: String = "omnitunnel_master_key_v1") {
     }
 
     fun encryptString(value: String): String =
-        Base64.getEncoder().encodeToString(encrypt(value.toByteArray(Charsets.UTF_8)))
+        Base64Compat.encode(encrypt(value.toByteArray(Charsets.UTF_8)))
 
     fun decryptString(encoded: String): String =
-        String(decrypt(Base64.getDecoder().decode(encoded)), Charsets.UTF_8)
+        String(decrypt(Base64Compat.decode(encoded)), Charsets.UTF_8)
 
     companion object {
         private const val TRANSFORMATION = "AES/GCM/NoPadding"

@@ -306,7 +306,7 @@ fun LiquidGlassTabBar(
                         )
                         val iconScale by animateFloatAsState(
                             targetValue = if (selected && !cfg.reduceMotion) 1.08f else 1f,
-                            animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium),
+                            animationSpec = if (cfg.reduceMotion) tween(0) else spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium),
                             label = "tabIconScale"
                         )
                         Column(

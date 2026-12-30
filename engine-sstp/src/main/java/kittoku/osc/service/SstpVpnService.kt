@@ -53,13 +53,15 @@ internal class SstpVpnService : VpnService() {
     override fun onCreate() {
         super.onCreate()
         scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        val nm = getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(
-            NotificationChannel(NOTIFICATION_CHANNEL_ID, "Iran VPN SSTP", NotificationManager.IMPORTANCE_LOW)
-        )
-        nm.createNotificationChannel(
-            NotificationChannel(NOTIFICATION_CERTIFICATE_CHANNEL, "Iran VPN SSTP Cert", NotificationManager.IMPORTANCE_LOW)
-        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val nm = getSystemService(NotificationManager::class.java)
+            nm.createNotificationChannel(
+                NotificationChannel(NOTIFICATION_CHANNEL_ID, "Iran VPN SSTP", NotificationManager.IMPORTANCE_LOW)
+            )
+            nm.createNotificationChannel(
+                NotificationChannel(NOTIFICATION_CERTIFICATE_CHANNEL, "Iran VPN SSTP Cert", NotificationManager.IMPORTANCE_LOW)
+            )
+        }
         logWriter = LogWriter(object : ByteArrayOutputStream() {
             override fun write(b: ByteArray, off: Int, len: Int) {
                 val msg = String(b, off, len, Charsets.UTF_8).trim()

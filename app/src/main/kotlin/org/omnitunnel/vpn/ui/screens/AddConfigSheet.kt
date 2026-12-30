@@ -106,16 +106,22 @@ fun AddConfigDialog(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         items(ProtocolFamily.entries) { fam ->
+                            val l2tpBlockedOnOs = fam == ProtocolFamily.L2TP && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
                             Card(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(14.dp))
-                                    .clickable {
+                                    .clickable(enabled = !l2tpBlockedOnOs) {
                                         selectedFamily = fam
                                         selectedSubProtocol = fam.protocols.first()
                                     },
                                 shape = RoundedCornerShape(14.dp),
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                                colors = CardDefaults.cardColors(
+                                    containerColor = if (l2tpBlockedOnOs)
+                                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                                    else
+                                        MaterialTheme.colorScheme.surfaceVariant
+                                )
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -132,9 +138,22 @@ fun AddConfigDialog(
                                                 text = if (s.isFa) fam.displayNameFa else fam.displayNameEn,
                                                 style = MaterialTheme.typography.bodyMedium,
                                                 fontWeight = FontWeight.SemiBold,
-                                                color = if (fam.isLegacyWarning && fam == ProtocolFamily.PPTP) CrimsonError else MaterialTheme.colorScheme.onSurface
+                                                color = when {
+                                                    l2tpBlockedOnOs -> MaterialTheme.colorScheme.onSurfaceVariant
+                                                    fam.isLegacyWarning && fam == ProtocolFamily.PPTP -> CrimsonError
+                                                    else -> MaterialTheme.colorScheme.onSurface
+                                                }
                                             )
-                                            if (fam.protocols.size > 1) {
+                                            if (l2tpBlockedOnOs) {
+                                                Text(
+                                                    text = if (s.isFa)
+                                                        "غیرفعال در اندروید ۱۲+: L2TP بدون روت حذف شده است (WireGuard/VLESS/OpenVPN استفاده کنید)"
+                                                    else
+                                                        "Disabled on Android 12+: L2TP removed by OS without root (use WireGuard/VLESS/OpenVPN)",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = AmberWarn
+                                                )
+                                            } else if (fam.protocols.size > 1) {
                                                 Text(
                                                     text = fam.protocols.joinToString(" / ") { it.shortBadge },
                                                     style = MaterialTheme.typography.labelSmall,
@@ -143,11 +162,13 @@ fun AddConfigDialog(
                                             }
                                         }
                                     }
-                                    Icon(
-                                        Icons.Rounded.ChevronRight,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                                    if (!l2tpBlockedOnOs) {
+                                        Icon(
+                                            Icons.Rounded.ChevronRight,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
                                 }
                             }
                         }

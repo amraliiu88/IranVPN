@@ -61,27 +61,46 @@ class EncryptedVaultStore(
 
     private val vaultDir = File(context.noBackupFilesDir, "vault").apply { mkdirs() }
     private val vaultFile = File(vaultDir, "omnitunnel.enc")
+    private val backupFile = File(vaultDir, "omnitunnel.enc.bak")
 
     private var cached: EncryptedVault? = null
+
+    fun exists(): Boolean = vaultFile.exists() || backupFile.exists()
 
     suspend fun load(): VaultSnapshot = withContext(Dispatchers.IO) {
         synchronized(this@EncryptedVaultStore) {
             cached?.let { return@withContext it.toSnapshot() }
-            if (!vaultFile.exists()) {
+            if (!vaultFile.exists() && !backupFile.exists()) {
                 val empty = EncryptedVault()
                 cached = empty
                 return@withContext empty.toSnapshot()
             }
-            val loaded = runCatching {
-                val cipherBytes = vaultFile.readBytes()
-                val plain = crypto.decrypt(cipherBytes)
-                json.decodeFromString<EncryptedVault>(String(plain, Charsets.UTF_8))
-            }.getOrElse {
-                // Corrupt vault: preserve backup rather than crashing silently
+            val primaryLoaded = if (vaultFile.exists()) {
+                runCatching {
+                    val plain = crypto.decrypt(vaultFile.readBytes())
+                    json.decodeFromString<EncryptedVault>(String(plain, Charsets.UTF_8))
+                }.getOrNull()
+            } else null
+
+            val loaded = primaryLoaded ?: if (backupFile.exists()) {
+                runCatching {
+                    val plain = crypto.decrypt(backupFile.readBytes())
+                    json.decodeFromString<EncryptedVault>(String(plain, Charsets.UTF_8))
+                }.getOrNull()
+            } else null
+
+            val resolved = if (loaded != null) {
+                loaded
+            } else {
+                // Preserve unreadable vault aside rather than silently overwriting user data!
+                if (vaultFile.exists()) {
+                    val aside = File(vaultDir, "omnitunnel.enc.corrupt.${System.currentTimeMillis()}")
+                    runCatching { vaultFile.copyTo(aside, overwrite = true) }
+                }
                 EncryptedVault()
             }
-            cached = loaded
-            loaded.toSnapshot()
+            cached = resolved
+            resolved.toSnapshot()
         }
     }
 
@@ -120,6 +139,9 @@ class EncryptedVaultStore(
                 tmp.setReadable(true, true)
                 tmp.setWritable(false, false)
                 tmp.setWritable(true, true)
+                if (vaultFile.exists()) {
+                    runCatching { vaultFile.copyTo(backupFile, overwrite = true) }
+                }
                 if (!tmp.renameTo(vaultFile)) {
                     vaultFile.writeBytes(encrypted)
                     tmp.delete()
@@ -145,6 +167,9 @@ class EncryptedVaultStore(
             tmp.setReadable(true, true)
             tmp.setWritable(false, false)
             tmp.setWritable(true, true)
+            if (vaultFile.exists()) {
+                runCatching { vaultFile.copyTo(backupFile, overwrite = true) }
+            }
             if (!tmp.renameTo(vaultFile)) {
                 vaultFile.writeBytes(encrypted)
                 tmp.delete()

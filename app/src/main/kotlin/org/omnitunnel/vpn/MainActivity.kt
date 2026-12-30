@@ -118,6 +118,7 @@ class MainActivity : ComponentActivity() {
             val speedServers by vm.speedTestServers.collectAsState()
             val selectedSpeedServer by vm.selectedSpeedServer.collectAsState()
             val locatingSpeedServers by vm.locatingSpeedServers.collectAsState()
+            val speedTestDirectRoute by vm.speedTestDirectRoute.collectAsState()
 
             val cm = remember { getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager }
             val isMeteredNetwork = remember(stats.networkLabel, phase) {
@@ -156,6 +157,23 @@ class MainActivity : ComponentActivity() {
             ) { result ->
                 if (result.resultCode == RESULT_OK) {
                     vm.resumePendingConnect()
+                }
+            }
+
+            val ikev2ConsentLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.StartActivityForResult()
+            ) { result ->
+                org.omnitunnel.core.engine.TunnelStateBus.emitOsConsentIntent(null)
+                if (result.resultCode == RESULT_OK) {
+                    val sel = profiles.firstOrNull { it.id == selectedId }
+                    if (sel != null) vm.connect(sel)
+                }
+            }
+
+            val osConsentIntent by org.omnitunnel.core.engine.TunnelStateBus.osConsentIntent.collectAsState()
+            LaunchedEffect(osConsentIntent) {
+                osConsentIntent?.let { intent ->
+                    ikev2ConsentLauncher.launch(intent)
                 }
             }
 
@@ -215,7 +233,11 @@ class MainActivity : ComponentActivity() {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                     ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
                 ) {
-                    notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    val permPrefs = getSharedPreferences("iranvpn_perms", Context.MODE_PRIVATE)
+                    if (!permPrefs.getBoolean("asked_notif_once", false)) {
+                        permPrefs.edit().putBoolean("asked_notif_once", true).apply()
+                        notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
                 }
                 val prep = vm.prepareVpnPermissionIntent()
                 if (prep != null && p.protocol.isConnectable) {
@@ -257,7 +279,7 @@ class MainActivity : ComponentActivity() {
                     LocalLayoutDirection provides layoutDir
                 ) {
                     Box(modifier = Modifier.fillMaxSize()) {
-                        AmbientOledBackdrop(accentColor = if (phase == TunnelPhase.DISCONNECTED) GlassBlueConnecting else accentColor)
+                        AmbientOledBackdrop(accentColor = if (phase == TunnelPhase.DISCONNECTED) Color(0xFF475569) else accentColor)
 
                         val activeEditor = editorState
                         if (activeEditor != null) {
@@ -354,6 +376,8 @@ class MainActivity : ComponentActivity() {
                                             selectedServer = selectedSpeedServer,
                                             locatingServers = locatingSpeedServers,
                                             isMeteredNetwork = isMeteredNetwork,
+                                            directRouteRequested = speedTestDirectRoute,
+                                            onSetDirectRoute = vm::setSpeedTestDirectRoute,
                                             onDiscoverServers = vm::discoverSpeedServers,
                                             onSelectServer = vm::selectSpeedServer,
                                             onSetCustomServer = vm::setCustomSpeedServer,

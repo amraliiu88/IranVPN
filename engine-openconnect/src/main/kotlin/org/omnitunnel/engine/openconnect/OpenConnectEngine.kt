@@ -42,10 +42,12 @@ class OpenConnectVpnService : VpnService() {
 
     override fun onCreate() {
         super.onCreate()
-        val nm = getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(
-            NotificationChannel(CHANNEL_ID, "Iran VPN OpenConnect", NotificationManager.IMPORTANCE_LOW)
-        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val nm = getSystemService(NotificationManager::class.java)
+            nm.createNotificationChannel(
+                NotificationChannel(CHANNEL_ID, "Iran VPN OpenConnect", NotificationManager.IMPORTANCE_LOW)
+            )
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -328,7 +330,7 @@ class OpenConnectVpnService : VpnService() {
             private set
 
         init {
-            isNativeLoaded = runCatching {
+            isNativeLoaded = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && runCatching {
                 System.loadLibrary("openconnect")
                 true
             }.getOrDefault(false)
@@ -349,8 +351,11 @@ class OpenConnectEngine : VpnEngine {
     override val supportedProtocols: Set<ProtocolType> = setOf(ProtocolType.OPENCONNECT)
 
     override suspend fun start(context: Context, profile: VpnProfile): Result<Unit> = runCatching {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            error("OpenConnect native library (libopenconnect.so) requires Android 8.0 (API 26) or higher.")
+        }
         PendingOpenConnectProfile.set(profile)
-        context.startForegroundService(Intent(context, OpenConnectVpnService::class.java))
+        androidx.core.content.ContextCompat.startForegroundService(context, Intent(context, OpenConnectVpnService::class.java))
     }
 
     override suspend fun stop(context: Context): Result<Unit> = runCatching {

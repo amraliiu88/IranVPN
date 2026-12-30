@@ -14,7 +14,6 @@ import kotlinx.serialization.json.jsonPrimitive
 import java.net.URI
 import java.net.URLDecoder
 import java.security.MessageDigest
-import java.util.Base64
 
 enum class ImportStatus {
     IMPORTED,
@@ -109,13 +108,13 @@ object ConfigParser {
         val seen = existingProfiles.mapTo(mutableSetOf()) { fingerprint(it) }
         val results = mutableListOf<ImportItem>()
 
-        // 1. Encrypted proprietary NPVS envelope detection (never falsely claim decryption!)
+        // 1. Encrypted proprietary NPV container detection (never falsely claim decryption!)
         if (isEncryptedNpvsContainer(text)) {
             results += ImportItem(
                 status = ImportStatus.INCOMPATIBLE,
-                detectedFormat = "NPVS (Encrypted)",
-                reasonEn = "Encrypted proprietary NPV Tunnel container (.npvs) requires its authorized creator passphrase or AppKey and cannot be decrypted automatically.",
-                reasonFa = "فایل رمزگذاری‌شده اختصاصی NPV Tunnel (NPVS) نیازمند کلید یا رمز سازنده مجاز است و به‌صورت خودکار قابل رمزگشایی نیست."
+                detectedFormat = "NPV Encrypted (.npvt/.npvs)",
+                reasonEn = "Encrypted proprietary NPV Tunnel container (.npvt/.npvs/npvs1:/npvt1:) has no public specification and requires its authorized app/key. It cannot be imported without bypassing encryption.",
+                reasonFa = "فایل رمزگذاری‌شده اختصاصی NPV Tunnel (.npvt/.npvs/npvs1:/npvt1:) مشخصات عمومی ندارد و بدون دور زدن رمزنگاری قابل ورود نیست."
             )
             return BatchImportResult(results)
         }
@@ -1255,7 +1254,12 @@ object ConfigParser {
     }
 
     private fun isEncryptedNpvsContainer(text: String): Boolean =
-        text.startsWith("npvs1:", true) || text.startsWith("NPVS", false) && text.contains("AppKey", true)
+        text.startsWith("npvs1:", true) ||
+            text.startsWith("npvt1:", true) ||
+            text.endsWith(".npvs", true) ||
+            text.endsWith(".npvt", true) ||
+            (text.startsWith("NPVS", false) && text.contains("AppKey", true)) ||
+            (text.startsWith("{") && text.contains("\"AppKey\"", true) && (text.contains("\"Data\"", true) || text.contains("\"Config\"", true)))
 
     private fun looksLikeWireGuardConf(text: String): Boolean =
         text.contains("[Interface]", true) && text.contains("[Peer]", true)
@@ -1276,7 +1280,7 @@ object ConfigParser {
     private fun decodeBase64Flexible(raw: String): String? = runCatching {
         val cleaned = raw.trim().replace("\\s".toRegex(), "").replace('-', '+').replace('_', '/')
         val padded = cleaned + "=".repeat((4 - cleaned.length % 4) % 4)
-        String(Base64.getDecoder().decode(padded), Charsets.UTF_8)
+        String(Base64Compat.decode(padded), Charsets.UTF_8)
     }.getOrNull()
 
     private fun parseQuery(rawQuery: String?): Map<String, String> {

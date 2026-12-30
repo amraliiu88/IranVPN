@@ -23,7 +23,9 @@ object XrayConfigBuilder {
     fun buildClientConfig(
         profile: VpnProfile,
         socksPort: Int,
-        httpPort: Int = 0
+        httpPort: Int = 0,
+        socksUser: String = "",
+        socksPass: String = ""
     ): String {
         val outbound = buildOutbound(profile)
         val root = buildJsonObject {
@@ -35,7 +37,17 @@ object XrayConfigBuilder {
                     put("port", socksPort)
                     put("protocol", "socks")
                     put("settings", buildJsonObject {
-                        put("auth", "noauth")
+                        if (socksUser.isNotBlank() && socksPass.isNotBlank()) {
+                            put("auth", "password")
+                            put("accounts", buildJsonArray {
+                                add(buildJsonObject {
+                                    put("user", socksUser)
+                                    put("pass", socksPass)
+                                })
+                            })
+                        } else {
+                            put("auth", "noauth")
+                        }
                         put("udp", true)
                     })
                     put("sniffing", buildJsonObject {

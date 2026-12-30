@@ -13,7 +13,7 @@ import java.io.DataOutputStream
 import java.net.DatagramSocket
 import java.net.InetSocketAddress
 import java.net.Socket
-import java.util.Base64
+import org.omnitunnel.core.model.Base64Compat
 import javax.net.ssl.SNIHostName
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
@@ -248,7 +248,7 @@ object ProxyProbe {
                 sb.append("CONNECT example.com:443 HTTP/1.1\r\n")
                 sb.append("Host: example.com:443\r\n")
                 if (cfg.username.isNotBlank()) {
-                    val token = Base64.getEncoder().encodeToString("${cfg.username}:${cfg.password}".toByteArray(Charsets.UTF_8))
+                    val token = Base64Compat.encode("${cfg.username}:${cfg.password}".toByteArray(Charsets.UTF_8))
                     sb.append("Proxy-Authorization: Basic $token\r\n")
                 }
                 sb.append("\r\n")

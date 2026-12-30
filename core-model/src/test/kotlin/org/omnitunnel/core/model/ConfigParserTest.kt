@@ -207,6 +207,14 @@ class ConfigParserTest {
         val npvsRes = ConfigParser.parseBatch(npvs)
         assertEquals(0, npvsRes.imported.size)
         assertEquals(1, npvsRes.incompatible.size)
+
+        val npvtRes = ConfigParser.parseBatch("npvt1:opaqueEncryptedBlob")
+        assertEquals(0, npvtRes.imported.size)
+        assertEquals(1, npvtRes.incompatible.size)
+
+        val appKeyRes = ConfigParser.parseBatch("""{"AppKey":"k","Data":"v"}""")
+        assertEquals(0, appKeyRes.imported.size)
+        assertEquals(1, appKeyRes.incompatible.size)
     }
 
     @Test

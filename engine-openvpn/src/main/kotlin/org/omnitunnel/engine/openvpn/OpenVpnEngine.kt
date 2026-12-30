@@ -93,7 +93,7 @@ class OpenVpnEngine : VpnEngine {
             parser.parseConfig(StringReader(ovpnText))
             val blinkt = parser.convertProfile()
             blinkt.mName = profile.name
-            if (cfg.username.isNotBlank()) {
+            if (cfg.username.isNotBlank() || cfg.password.isNotBlank()) {
                 blinkt.mUsername = cfg.username
                 blinkt.mPassword = cfg.password
                 if (blinkt.mAuthenticationType == BlinktProfile.TYPE_CERTIFICATES) {

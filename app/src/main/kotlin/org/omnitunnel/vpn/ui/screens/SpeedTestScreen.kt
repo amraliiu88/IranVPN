@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -103,6 +104,8 @@ fun SpeedTestScreen(
     selectedServer: SpeedTestServer?,
     locatingServers: Boolean,
     isMeteredNetwork: Boolean,
+    directRouteRequested: Boolean = false,
+    onSetDirectRoute: (Boolean) -> Unit = {},
     onDiscoverServers: () -> Unit,
     onSelectServer: (SpeedTestServer?) -> Unit,
     onSetCustomServer: (String) -> Unit,
@@ -119,6 +122,7 @@ fun SpeedTestScreen(
         progress.stage == SpeedTestStage.UPLOADING
     val vpnConnected = phase == TunnelPhase.CONNECTED
 
+    var advancedMode by remember { mutableStateOf(false) }
     var showServerDialog by remember { mutableStateOf(false) }
     var showConsentDialog by remember { mutableStateOf(false) }
     var showDataWarningDialog by remember { mutableStateOf(false) }
@@ -139,6 +143,7 @@ fun SpeedTestScreen(
 
     val routeTitle = when {
         phase == TunnelPhase.KILL_SWITCH_HOLD -> if (s.isFa) "Kill Switch فعال (مسدود)" else "Kill Switch Hold (Blocked)"
+        directRouteRequested && vpnConnected -> if (s.isFa) "درخواست مسیر مستقیم (هشدار افشای IP)" else "Direct Route Requested (Real IP Exposed!)"
         vpnConnected -> if (s.isFa) "از طریق VPN: ${stats.activeProfileName.ifBlank { activeProfile?.name.orEmpty() }}"
                         else "Via VPN: ${stats.activeProfileName.ifBlank { activeProfile?.name.orEmpty() }}"
         else -> if (s.isFa) "اتصال مستقیم (بدون VPN)" else "Direct Internet (VPN Off)"
@@ -147,7 +152,7 @@ fun SpeedTestScreen(
     val stageLabel = when (progress.stage) {
         SpeedTestStage.IDLE -> if (s.isFa) "آماده تست سرعت روی هر اینترنتی (مستقیم یا VPN)" else "Ready on any internet (Direct or VPN)"
         SpeedTestStage.LOCATING -> if (s.isFa) "در حال یافتن سریع‌ترین سرور در دسترس..." else "Finding best reachable server..."
-        SpeedTestStage.PINGING -> if (s.isFa) "اندازه‌گیری پینگ و جیتر..." else "Measuring ping & jitter..."
+        SpeedTestStage.PINGING -> if (s.isFa) "اندازه‌گیری پینگ..." else "Measuring latency..."
         SpeedTestStage.DOWNLOADING -> if (s.isFa) "در حال تست سرعت دانلود..." else "Testing download speed..."
         SpeedTestStage.UPLOADING -> if (s.isFa) "در حال تست سرعت آپلود..." else "Testing upload speed..."
         SpeedTestStage.COMPLETED -> if (s.isFa) "تست تکمیل شد" else "Test completed"
@@ -168,16 +173,17 @@ fun SpeedTestScreen(
         SpeedTestStage.DOWNLOADING -> GlassBlueConnecting
         SpeedTestStage.UPLOADING -> GlassGreenConnected
         SpeedTestStage.ERROR -> CrimsonError
-        SpeedTestStage.COMPLETED -> if (vpnConnected) GlassGreenConnected else GlassBlueConnecting
-        else -> if (vpnConnected) GlassGreenConnected else GlassBlueConnecting
+        SpeedTestStage.COMPLETED -> if (vpnConnected && !directRouteRequested) GlassGreenConnected else GlassBlueConnecting
+        else -> if (vpnConnected && !directRouteRequested) GlassGreenConnected else GlassBlueConnecting
     }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 120.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        // Header
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        LazyColumn(
+            modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 120.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+        // Header with compact Advanced Mode toggle (default OFF for minimal Speedtest.net feel)
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -200,22 +206,34 @@ fun SpeedTestScreen(
                         )
                     }
                 }
-                LiquidGlassSurface(
-                    shape = RoundedCornerShape(14.dp),
-                    elevated = false,
-                    modifier = Modifier.clickable(enabled = !isRunning) { showCompareDialog = true }
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    LiquidGlassSurface(
+                        shape = RoundedCornerShape(14.dp),
+                        tint = if (advancedMode) GlassBlueConnecting else null,
+                        elevated = false,
+                        modifier = Modifier.clickable { advancedMode = !advancedMode }
                     ) {
-                        Icon(Icons.AutoMirrored.Rounded.CompareArrows, contentDescription = null, modifier = Modifier.size(16.dp), tint = GlassBlueConnecting)
-                        Spacer(Modifier.width(4.dp))
                         Text(
-                            text = if (s.isFa) "مقایسه" else "Compare",
+                            text = if (s.isFa) "پیشرفته" else "Advanced",
                             style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (advancedMode) GlassBlueConnecting else MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
                         )
+                    }
+                    if (advancedMode) {
+                        LiquidGlassSurface(
+                            shape = RoundedCornerShape(14.dp),
+                            elevated = false,
+                            modifier = Modifier.clickable(enabled = !isRunning) { showCompareDialog = true }
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Rounded.CompareArrows,
+                                contentDescription = "Compare",
+                                modifier = Modifier.padding(7.dp).size(16.dp),
+                                tint = GlassBlueConnecting
+                            )
+                        }
                     }
                 }
             }
@@ -225,7 +243,11 @@ fun SpeedTestScreen(
         item {
             LiquidGlassSurface(
                 shape = RoundedCornerShape(18.dp),
-                tint = if (vpnConnected) GlassGreenConnected else GlassBlueConnecting,
+                tint = when {
+                    directRouteRequested && vpnConnected -> AmberWarn
+                    vpnConnected -> GlassGreenConnected
+                    else -> GlassBlueConnecting
+                },
                 elevated = false
             ) {
                 Row(
@@ -235,9 +257,17 @@ fun SpeedTestScreen(
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                         Icon(
-                            imageVector = if (vpnConnected) Icons.Rounded.Security else Icons.Rounded.Public,
+                            imageVector = when {
+                                directRouteRequested && vpnConnected -> Icons.Rounded.WarningAmber
+                                vpnConnected -> Icons.Rounded.Security
+                                else -> Icons.Rounded.Public
+                            },
                             contentDescription = null,
-                            tint = if (vpnConnected) GlassGreenConnected else GlassBlueConnecting,
+                            tint = when {
+                                directRouteRequested && vpnConnected -> AmberWarn
+                                vpnConnected -> GlassGreenConnected
+                                else -> GlassBlueConnecting
+                            },
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(Modifier.width(10.dp))
@@ -373,7 +403,7 @@ fun SpeedTestScreen(
 
                     Spacer(Modifier.height(10.dp))
 
-                    // Secondary Ping / Jitter / Loss metrics
+                    // Primary Ping metric (always visible for minimal Speedtest.net feel)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -383,16 +413,20 @@ fun SpeedTestScreen(
                             value = progress.pingMs?.let { String.format(Locale.US, "%.1f ms", it) } ?: "—",
                             modifier = Modifier.weight(1f)
                         )
-                        SmallMetricChip(
-                            label = "Jitter",
-                            value = progress.jitterMs?.let { String.format(Locale.US, "%.1f ms", it) } ?: "—",
-                            modifier = Modifier.weight(1f)
-                        )
-                        SmallMetricChip(
-                            label = if (s.isFa) "افت/Retrans" else "Loss",
-                            value = progress.packetLossPercent?.let { String.format(Locale.US, "%.2f%%", it) } ?: "—",
-                            modifier = Modifier.weight(1f)
-                        )
+                        if (advancedMode && progress.jitterMs != null) {
+                            SmallMetricChip(
+                                label = "Jitter",
+                                value = String.format(Locale.US, "%.1f ms", progress.jitterMs!!),
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        if (advancedMode && progress.packetLossPercent != null) {
+                            SmallMetricChip(
+                                label = if (s.isFa) "افت/Retrans" else "Loss",
+                                value = String.format(Locale.US, "%.2f%%", progress.packetLossPercent!!),
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                     }
 
                     val totalBytes = progress.bytesDownloaded + progress.bytesUploaded
@@ -409,96 +443,148 @@ fun SpeedTestScreen(
             }
         }
 
-        // Server Selector Card
-        item {
-            LiquidGlassSurface(
-                shape = RoundedCornerShape(20.dp),
-                elevated = false,
-                modifier = Modifier.clickable(enabled = !isRunning) { showServerDialog = true }
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+        if (advancedMode) {
+            // Route selector (default VPN active; Direct shows explicit real-IP exposure warning)
+            item {
+                LiquidGlassSurface(
+                    shape = RoundedCornerShape(18.dp),
+                    tint = if (directRouteRequested) AmberWarn else GlassGreenConnected,
+                    elevated = false
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                        Icon(Icons.Rounded.NetworkCheck, contentDescription = null, tint = GlassBlueConnecting, modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(10.dp))
-                        Column {
+                    Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = if (s.isFa) "مسیر تست سرعت" else "Test Route",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            OutlinedButton(
+                                onClick = { onSetDirectRoute(false) },
+                                enabled = !isRunning,
+                                modifier = Modifier.weight(1f),
+                                colors = if (!directRouteRequested) ButtonDefaults.outlinedButtonColors(containerColor = GlassGreenConnected.copy(alpha = 0.16f)) else ButtonDefaults.outlinedButtonColors()
+                            ) {
+                                Text(if (s.isFa) "VPN (پیش‌فرض)" else "VPN (Default)", maxLines = 1, style = MaterialTheme.typography.labelSmall)
+                            }
+                            OutlinedButton(
+                                onClick = { onSetDirectRoute(true) },
+                                enabled = !isRunning,
+                                modifier = Modifier.weight(1f),
+                                colors = if (directRouteRequested) ButtonDefaults.outlinedButtonColors(containerColor = AmberWarn.copy(alpha = 0.2f)) else ButtonDefaults.outlinedButtonColors()
+                            ) {
+                                Text(if (s.isFa) "مستقیم (Direct)" else "Direct", maxLines = 1, style = MaterialTheme.typography.labelSmall, color = if (directRouteRequested) AmberWarn else MaterialTheme.colorScheme.onSurface)
+                            }
+                        }
+                        if (directRouteRequested) {
+                            val activeViaTun = vpnConnected && org.omnitunnel.core.engine.TunnelStateBus.activeLocalSocks == null
                             Text(
-                                text = if (s.isFa) "سرور تست سرعت" else "Test Server",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            val activeSrv = progress.server ?: selectedServer
-                            Text(
-                                text = when {
-                                    activeSrv != null -> activeSrv.displayLabel
-                                    customUrlActive -> prefs.speedTestCustomServer
-                                    else -> if (s.isFa) "خودکار (Cloudflare / NDT7 / CDN)" else "Auto (Cloudflare / NDT7 / CDN)"
+                                text = if (activeViaTun) {
+                                    if (s.isFa) "تونل سیستم (Full Tunnel/TUN) فعال است؛ برای تست مستقیم واقعی باید VPN را قطع کنید."
+                                    else "Full Tunnel (TUN) is active at OS level; disconnect VPN for a true Direct test."
+                                } else {
+                                    if (s.isFa) "هشدار: مسیر Direct پراکسی VPN را دور می‌زند و IP واقعی شما را برای سرور تست آشکار می‌کند."
+                                    else "Warning: Direct route bypasses the VPN proxy and exposes your real IP address to the test server."
                                 },
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                style = MaterialTheme.typography.labelSmall,
+                                color = AmberWarn
                             )
                         }
                     }
-                    if (locatingServers) {
-                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                    } else {
+                }
+            }
+
+            // Server Selector Card
+            item {
+                LiquidGlassSurface(
+                    shape = RoundedCornerShape(20.dp),
+                    elevated = false,
+                    modifier = Modifier.clickable(enabled = !isRunning) { showServerDialog = true }
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Icon(Icons.Rounded.NetworkCheck, contentDescription = null, tint = GlassBlueConnecting, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(10.dp))
+                            Column {
+                                Text(
+                                    text = if (s.isFa) "سرور تست سرعت" else "Test Server",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                val activeSrv = progress.server ?: selectedServer
+                                Text(
+                                    text = when {
+                                        activeSrv != null -> activeSrv.displayLabel
+                                        customUrlActive -> prefs.speedTestCustomServer
+                                        else -> if (s.isFa) "خودکار (Cloudflare / NDT7 / CDN)" else "Auto (Cloudflare / NDT7 / CDN)"
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        if (locatingServers) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                        } else {
+                            Text(
+                                text = if (s.isFa) "تغییر" else "Change",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = GlassBlueConnecting,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+            }
+
+            // History Header
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = if (s.isFa) "تاریخچه تست‌ها (${prefs.speedTestHistory.size})" else "Test History (${prefs.speedTestHistory.size})",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    if (prefs.speedTestHistory.isNotEmpty()) {
+                        TextButton(onClick = { showClearConfirm = true }) {
+                            Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(16.dp), tint = CrimsonError)
+                            Spacer(Modifier.width(4.dp))
+                            Text(if (s.isFa) "پاک کردن" else "Clear", color = CrimsonError, style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
+            }
+
+            if (prefs.speedTestHistory.isEmpty()) {
+                item {
+                    LiquidGlassSurface(shape = RoundedCornerShape(18.dp), elevated = false) {
                         Text(
-                            text = if (s.isFa) "تغییر" else "Change",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = GlassBlueConnecting,
-                            fontWeight = FontWeight.SemiBold
+                            text = if (s.isFa)
+                                "هنوز تستی انجام نشده است. تمام نتایج از اندازه‌گیری واقعی ثبت می‌شوند."
+                            else
+                                "No tests yet. All results are saved from real measurements.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(16.dp)
                         )
                     }
                 }
-            }
-        }
-
-        // History Header
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = if (s.isFa) "تاریخچه تست‌ها (${prefs.speedTestHistory.size})" else "Test History (${prefs.speedTestHistory.size})",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold
-                )
-                if (prefs.speedTestHistory.isNotEmpty()) {
-                    TextButton(onClick = { showClearConfirm = true }) {
-                        Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(16.dp), tint = CrimsonError)
-                        Spacer(Modifier.width(4.dp))
-                        Text(if (s.isFa) "پاک کردن" else "Clear", color = CrimsonError, style = MaterialTheme.typography.labelSmall)
-                    }
+            } else {
+                items(prefs.speedTestHistory, key = { it.id }) { item ->
+                    HistoryCard(item)
                 }
             }
         }
-
-        if (prefs.speedTestHistory.isEmpty()) {
-            item {
-                LiquidGlassSurface(shape = RoundedCornerShape(18.dp), elevated = false) {
-                    Text(
-                        text = if (s.isFa)
-                            "هنوز تستی انجام نشده است. تمام نتایج از اندازه‌گیری واقعی ثبت می‌شوند."
-                        else
-                            "No tests yet. All results are saved from real measurements.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(16.dp)
-                    )
-                }
-            }
-        } else {
-            items(prefs.speedTestHistory, key = { it.id }) { item ->
-                HistoryCard(item)
-            }
-        }
+    }
     }
 
     // Server Picker Dialog

@@ -50,5 +50,20 @@
             android:exported="false"
             android:targetActivity="de.blinkt.openvpn.activities.NotImplemented"
             tools:replace="android:exported" />
+
+        <receiver
+            android:name=".widget.IranVpnWidgetProvider"
+            android:exported="true"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_toggle_info" />
+        </receiver>
+        <receiver
+            android:name=".widget.IranVpnWidgetToggleReceiver"
+            android:exported="false" />
     </application>
 </manifest>

@@ -189,7 +189,25 @@ fun HomeScreen(
             .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 94.dp)
     ) {
         val isWide = maxWidth >= 600.dp
+        val isCompactH = maxHeight < 650.dp
+        val orbOuter = when {
+            isWide -> 208.dp
+            isCompactH -> 136.dp
+            else -> 182.dp
+        }
+        val orbInner = when {
+            isWide -> 160.dp
+            isCompactH -> 112.dp
+            else -> 142.dp
+        }
         val uriHandler = LocalUriHandler.current
+
+        val arcAngle by pulse.animateFloat(
+            initialValue = 0f,
+            targetValue = if (!glassCfg.reduceMotion && !glassCfg.matteLowPowerMode && isConnecting) 360f else 0f,
+            animationSpec = infiniteRepeatable(tween(1400, easing = androidx.compose.animation.core.LinearEasing), RepeatMode.Restart),
+            label = "connectArc"
+        )
 
         val headerBlock: @Composable () -> Unit = {
             Row(
@@ -247,11 +265,11 @@ fun HomeScreen(
         val orbBlock: @Composable (Modifier) -> Unit = { orbMod ->
             Box(contentAlignment = Alignment.Center, modifier = orbMod) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(if (isWide) 198.dp else 182.dp)) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(orbOuter)) {
                         if (!glassCfg.matteLowPowerMode) {
                             Box(
                                 modifier = Modifier
-                                    .size(if (isWide) 190.dp else 176.dp)
+                                    .size(orbOuter - 6.dp)
                                     .scale(pulseScale)
                                     .clip(CircleShape)
                                     .background(
@@ -259,14 +277,28 @@ fun HomeScreen(
                                             listOf(statusColor.copy(alpha = 0.28f), statusColor.copy(alpha = 0.06f), Color.Transparent)
                                         )
                                     )
-                                    .border(1.2.dp, statusColor.copy(alpha = 0.35f), CircleShape)
+                                    .border(1.1.dp, statusColor.copy(alpha = 0.34f), CircleShape)
                             )
+                        }
+                        if (isConnecting && !glassCfg.reduceMotion && !glassCfg.matteLowPowerMode) {
+                            androidx.compose.foundation.Canvas(modifier = Modifier.size(orbOuter - 14.dp)) {
+                                drawArc(
+                                    color = statusColor,
+                                    startAngle = arcAngle,
+                                    sweepAngle = 92f,
+                                    useCenter = false,
+                                    style = androidx.compose.ui.graphics.drawscope.Stroke(
+                                        width = 4.dp.toPx(),
+                                        cap = androidx.compose.ui.graphics.StrokeCap.Round
+                                    )
+                                )
+                            }
                         }
                         LiquidGlassSurface(
                             shape = CircleShape,
                             tint = statusColor,
                             modifier = Modifier
-                                .size(if (isWide) 156.dp else 142.dp)
+                                .size(orbInner)
                                 .liquidPressBounce()
                                 .clickable(onClick = onToggleConnect)
                         ) {
@@ -276,16 +308,16 @@ fun HomeScreen(
                                         imageVector = Icons.Rounded.PowerSettingsNew,
                                         contentDescription = statusText,
                                         tint = statusColor,
-                                        modifier = Modifier.size(48.dp)
+                                        modifier = Modifier.size(if (isCompactH) 38.dp else 48.dp)
                                     )
-                                    Spacer(Modifier.height(4.dp))
+                                    Spacer(Modifier.height(if (isCompactH) 2.dp else 4.dp))
                                     Text(
                                         text = when (phase) {
                                             TunnelPhase.CONNECTED, TunnelPhase.KILL_SWITCH_HOLD -> s.disconnect
-                                            TunnelPhase.CONNECTING, TunnelPhase.RECONNECTING, TunnelPhase.FAILOVER_SWITCHING -> s.connecting
+                                            TunnelPhase.CONNECTING, TunnelPhase.PREPARING, TunnelPhase.RECONNECTING, TunnelPhase.FAILOVER_SWITCHING -> s.connecting
                                             else -> s.connect
                                         },
-                                        style = MaterialTheme.typography.titleSmall,
+                                        style = if (isCompactH) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.Bold,
                                         color = statusColor
                                     )
@@ -293,14 +325,32 @@ fun HomeScreen(
                             }
                         }
                     }
+                    Spacer(Modifier.height(if (isCompactH) 2.dp else 6.dp))
+                    LiquidGlassSurface(shape = RoundedCornerShape(50), tint = statusColor, elevated = false) {
+                        Text(
+                            text = buildString {
+                                append(statusText)
+                                if (phase == TunnelPhase.CONNECTED && stats.activeEngineLabel.isNotBlank()) {
+                                    append(" · ")
+                                    append(stats.activeEngineLabel.substringBefore(" "))
+                                }
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = statusColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                        )
+                    }
                     if (!stats.lastError.isNullOrBlank()) {
                         Text(
                             text = stats.lastError.orEmpty(),
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (phase == TunnelPhase.KILL_SWITCH_HOLD) AmberWarn else CrimsonError,
+                            color = if (phase == TunnelPhase.KILL_SWITCH_HOLD) AmberWarn else if (phase == TunnelPhase.CONNECTED) AmberWarn else CrimsonError,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 8.dp)
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                         )
                     }
                 }

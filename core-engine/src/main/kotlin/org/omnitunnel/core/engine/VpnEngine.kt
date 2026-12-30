@@ -115,6 +115,14 @@ object TunnelStateBus {
         activeLocalSocks = proxy
     }
 
+    /** Optional OS VPN consent Intent emitted by Ikev2OsEngine (API 30+) for MainActivity to launch. */
+    private val _osConsentIntent = MutableStateFlow<android.content.Intent?>(null)
+    val osConsentIntent: StateFlow<android.content.Intent?> = _osConsentIntent.asStateFlow()
+
+    fun emitOsConsentIntent(intent: android.content.Intent?) {
+        _osConsentIntent.value = intent
+    }
+
     /** Invoked on every positive byte delta with (profileId, deltaRxBytes, deltaTxBytes) for persistent quota tracking. */
     @Volatile
     var onTrafficDelta: ((String, Long, Long) -> Unit)? = null
