@@ -95,17 +95,17 @@ jobs:
             $argsList = @("--skip-splash") + $extraArgs
             $proc = Start-Process -FilePath $appExe -ArgumentList $argsList -PassThru
             Start-Sleep -Seconds 5
-            if ($proc.HasExited) { throw "$label: Exited prematurely! ExitCode=$($proc.ExitCode)" }
+            if ($proc.HasExited) { throw "${label}: Exited prematurely! ExitCode=$($proc.ExitCode)" }
 
             # Wait up to 8s for MainWindowHandle
             $hwnd = [IntPtr]::Zero
             for ($i = 0; $i -lt 16; $i++) {
               $proc.Refresh()
-              if ($proc.HasExited) { throw "$label: Exited while waiting for window! ExitCode=$($proc.ExitCode)" }
+              if ($proc.HasExited) { throw "${label}: Exited while waiting for window! ExitCode=$($proc.ExitCode)" }
               if ($proc.MainWindowHandle -ne [IntPtr]::Zero) { $hwnd = $proc.MainWindowHandle; break }
               Start-Sleep -Milliseconds 500
             }
-            if ($hwnd -eq [IntPtr]::Zero) { throw "$label: MainWindowHandle remained zero!" }
+            if ($hwnd -eq [IntPtr]::Zero) { throw "${label}: MainWindowHandle remained zero!" }
 
             $pt = New-Object POINT; $pt.X = 0; $pt.Y = 0
             [Win32]::ClientToScreen($hwnd, [ref]$pt) | Out-Null
@@ -118,14 +118,14 @@ jobs:
 
             function ClickClient($cx, $cy, $stepName, $waitMs = 600) {
               $proc.Refresh()
-              if ($proc.HasExited) { throw "$label: CRASHED before $stepName! ExitCode=$($proc.ExitCode)" }
+              if ($proc.HasExited) { throw "${label}: CRASHED before $stepName! ExitCode=$($proc.ExitCode)" }
               [Win32]::SetCursorPos($pt.X + $cx, $pt.Y + $cy) | Out-Null
               [Win32]::mouse_event(0x0002, 0, 0, 0, 0)
               [Win32]::mouse_event(0x0004, 0, 0, 0, 0)
               Start-Sleep -Milliseconds $waitMs
               $proc.Refresh()
               Write-Host "  CLICK $stepName ($cx,$cy) ALIVE=$(!$proc.HasExited)"
-              if ($proc.HasExited) { throw "$label: CRASHED after $stepName! ExitCode=$($proc.ExitCode)" }
+              if ($proc.HasExited) { throw "${label}: CRASHED after $stepName! ExitCode=$($proc.ExitCode)" }
             }
 
             ClickClient 100 158 "Configs"
@@ -145,20 +145,20 @@ jobs:
             # Disconnect attempt / second orb click
             ClickClient (206 + [int](($cw - 206) * 0.22)) ([int]($ch * 0.44)) "ConnectOrb2" 700
             $proc.Refresh()
-            if ($proc.HasExited) { throw "$label: Crashed at end!" }
+            if ($proc.HasExited) { throw "${label}: Crashed at end!" }
             Stop-Process -Id $proc.Id -Force
             Start-Sleep -Milliseconds 800
 
             $crashes = Get-CrashLogs
             if ($crashes.Count -gt 0) {
               foreach ($c in $crashes) { Write-Host "=== CRASH LOG $c ==="; Get-Content $c }
-              throw "$label: crash.log detected!"
+              throw "${label}: crash.log detected!"
             }
             $errs = Get-WinEvent -FilterHashtable @{LogName='Application'; Level=1,2} -MaxEvents 10 -ErrorAction SilentlyContinue |
               Where-Object { $_.Message -match "IranVPN" -or $_.ProviderName -eq ".NET Runtime" }
             if ($errs) {
               $errs | Format-List TimeCreated, ProviderName, Id, Message | Out-String | Write-Host
-              throw "$label: Windows Application Event Log error detected!"
+              throw "${label}: Windows Application Event Log error detected!"
             }
             Write-Host "  PASS: $label"
           }
