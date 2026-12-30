@@ -62,6 +62,7 @@ public sealed class MainWindow : Window
 
     private string _activeTab = "home";
     private string _searchQuery = "";
+    private bool _searchExpanded;
     private string _sortMode = "recent"; // ping | name | proto | recent
     private string _filterMode = "all";  // all | healthy | fav
     private bool _multiSelectMode;
@@ -693,34 +694,52 @@ public sealed class MainWindow : Window
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
         };
 
+        var searchToggleBtn = new Button
+        {
+            Content = "🔍", Width = 38, Height = 38, CornerRadius = new CornerRadius(12),
+            Background = (_searchExpanded || !string.IsNullOrEmpty(_searchQuery)) ? AccentSoftBrush : SurfaceAltBrush,
+            BorderBrush = (_searchExpanded || !string.IsNullOrEmpty(_searchQuery)) ? AccentBrush : BorderGlassBrush,
+            BorderThickness = new Thickness(1),
+            Foreground = FgBrush, FontSize = 15,
+            HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center
+        };
+        searchToggleBtn.Click += (_, _) =>
+        {
+            _searchExpanded = !_searchExpanded;
+            if (!_searchExpanded) _searchQuery = "";
+            RenderActiveTab();
+        };
+
         var addBtn = new Button
         {
-            Content = "+", Width = 42, Height = 38, CornerRadius = new CornerRadius(12),
+            Content = "+", Width = 40, Height = 38, CornerRadius = new CornerRadius(12),
             Background = AccentBrush, Foreground = AccentTextBrush, FontSize = 20, FontWeight = FontWeight.Bold,
             HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center
         };
         addBtn.Click += (_, _) => OpenFamilyPickerModal();
 
-        var topBar = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Margin = new Thickness(0, 0, 0, 10) };
+        var rightActions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { searchToggleBtn, addBtn } };
+        var topBar = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Margin = new Thickness(0, 0, 0, 6) };
         topBar.Children.Add(menuBtn);
         Grid.SetColumn(_configsCountBadge, 1);
         topBar.Children.Add(_configsCountBadge);
-        Grid.SetColumn(addBtn, 2);
-        topBar.Children.Add(addBtn);
+        Grid.SetColumn(rightActions, 2);
+        topBar.Children.Add(rightActions);
 
         var searchBox = new TextBox
         {
             Text = _searchQuery, Watermark = S.SearchPlaceholder,
-            Background = SurfaceBrush, Foreground = FgBrush, CornerRadius = new CornerRadius(12)
+            Background = SurfaceBrush, Foreground = FgBrush, CornerRadius = new CornerRadius(12),
+            IsVisible = _searchExpanded || !string.IsNullOrEmpty(_searchQuery)
         };
         searchBox.TextChanged += (_, _) => { _searchQuery = searchBox.Text ?? ""; PopulateConfigsList(); };
 
-        _pingProgressText = new TextBlock { Text = _pingAllStatus, FontSize = 11.5, Foreground = AccentBrush, IsVisible = !string.IsNullOrEmpty(_pingAllStatus), Margin = new Thickness(4, 4, 0, 0) };
+        _pingProgressText = new TextBlock { Text = _pingAllStatus, FontSize = 11.5, Foreground = AccentBrush, IsVisible = !string.IsNullOrEmpty(_pingAllStatus), Margin = new Thickness(4, 2, 0, 0) };
 
-        _configsListHost = new StackPanel { Spacing = 8 };
+        _configsListHost = new StackPanel { Spacing = 5 };
         PopulateConfigsList();
 
-        var header = new StackPanel { Spacing = 8, Margin = new Thickness(0, 0, 0, 10), Children = { topBar, searchBox, _pingProgressText } };
+        var header = new StackPanel { Spacing = 6, Margin = new Thickness(0, 0, 0, 8), Children = { topBar, searchBox, _pingProgressText } };
         if (_multiSelectMode)
         {
             var bulkBar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
@@ -796,25 +815,25 @@ public sealed class MainWindow : Window
         var fam = ProtocolCatalog.ForProtocol(p.Protocol);
         var badge = new Border
         {
-            Width = 34, Height = 34, CornerRadius = new CornerRadius(10),
+            Width = 30, Height = 30, CornerRadius = new CornerRadius(9),
             Background = BrushOf(fam.ColorHex),
-            Child = new TextBlock { Text = fam.ShortCode, FontSize = 11, FontWeight = FontWeight.Bold, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }
+            Child = new TextBlock { Text = fam.ShortCode, FontSize = 10, FontWeight = FontWeight.Bold, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }
         };
 
         var pingColor = p.LastTestFailed ? RedBrush : !p.LastLatencyMs.HasValue ? MutedBrush : p.LastLatencyMs < 150 ? GreenBrush : p.LastLatencyMs < 350 ? AmberBrush : RedBrush;
         var pingText = p.LastTestFailed ? "Timeout" : p.LastLatencyMs.HasValue ? $"{p.LastLatencyMs} ms" : "—";
         var effEng = ProtocolCatalog.ResolveEffectiveEngine(p);
 
-        var title = new TextBlock { Text = (p.IsFavorite ? "★ " : "") + p.Name, FontSize = 13, FontWeight = FontWeight.SemiBold, Foreground = FgBrush, TextTrimming = TextTrimming.CharacterEllipsis };
-        var sub = new TextBlock { Text = $"{p.Protocol} · {effEng}" + (p.Quota.Enabled ? $" · {Formatters.Bytes(p.Quota.UsedTotalBytes)}/{p.Quota.LimitValue:0.#}{p.Quota.Unit}" : ""), FontSize = 10.5, Foreground = MutedBrush, TextTrimming = TextTrimming.CharacterEllipsis };
-        var infoStack = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 8, 0), Children = { title, sub } };
+        var title = new TextBlock { Text = (p.IsFavorite ? "★ " : "") + p.Name, FontSize = 12.5, FontWeight = FontWeight.SemiBold, Foreground = FgBrush, TextTrimming = TextTrimming.CharacterEllipsis };
+        var sub = new TextBlock { Text = $"{p.Protocol} · {effEng}" + (p.Quota.Enabled ? $" · {Formatters.Bytes(p.Quota.UsedTotalBytes)}/{p.Quota.LimitValue:0.#}{p.Quota.Unit}" : ""), FontSize = 10, Foreground = MutedBrush, TextTrimming = TextTrimming.CharacterEllipsis };
+        var infoStack = new StackPanel { Spacing = 0.5, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 8, 0), Children = { title, sub } };
 
-        var pingTb = new TextBlock { Text = pingText, FontSize = 11.5, FontWeight = FontWeight.SemiBold, Foreground = pingColor, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 8, 0) };
+        var pingTb = new TextBlock { Text = pingText, FontSize = 11, FontWeight = FontWeight.SemiBold, Foreground = pingColor, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 6, 0) };
 
         var menuBtn = new Button
         {
-            Content = "⋮", Width = 30, Height = 30, CornerRadius = new CornerRadius(8),
-            Background = Brushes.Transparent, Foreground = FgBrush, FontSize = 16,
+            Content = "⋮", Width = 28, Height = 28, CornerRadius = new CornerRadius(8),
+            Background = Brushes.Transparent, Foreground = FgBrush, FontSize = 15,
             HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center
         };
         menuBtn.Click += (_, _) => OpenProfileActionsModal(p);
@@ -835,8 +854,8 @@ public sealed class MainWindow : Window
 
         var card = new Border
         {
-            Padding = new Thickness(10, 8),
-            CornerRadius = new CornerRadius(14),
+            Padding = new Thickness(9, 6),
+            CornerRadius = new CornerRadius(12),
             Background = isSelected ? AccentSoftBrush : SurfaceBrush,
             BorderBrush = isSelected ? AccentBrush : BorderGlassBrush,
             BorderThickness = new Thickness(isSelected ? 1.5 : 1),
