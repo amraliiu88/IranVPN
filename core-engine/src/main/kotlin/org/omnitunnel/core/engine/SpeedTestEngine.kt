@@ -834,7 +834,7 @@ object SpeedTestEngine {
         } else raw
     }
 
-    private fun readHttpHeaders(inp: BufferedInputStream): String {
+    private fun readHttpHeaders(inp: java.io.InputStream): String {
         val buf = ByteArrayOutputStream()
         var matched = 0
         while (buf.size() < 16384) {
@@ -1073,7 +1073,7 @@ object SpeedTestEngine {
         }
         sock.getOutputStream().write(req.toByteArray(Charsets.US_ASCII))
         sock.getOutputStream().flush()
-        val headerText = readHttpHeaders(BufferedInputStream(sock.getInputStream(), 4096))
+        val headerText = readHttpHeaders(sock.getInputStream())
         val statusLine = headerText.lineSequence().firstOrNull().orEmpty()
         if (!statusLine.contains(" 101 ")) {
             sock.close()
