@@ -72,9 +72,9 @@ jobs:
           "@
 
           function Get-VaultPath {
-            $p1 = "C:\Program Files\IranVPN\data\vault.json"
-            $p2 = "$env:LOCALAPPDATA\IranVPN\data\vault.json"
-            $p3 = "$env:APPDATA\IranVPN\data\vault.json"
+            $p1 = "C:\Program Files\IranVPN\data\vault.enc"
+            $p2 = "$env:LOCALAPPDATA\IranVPN\data\vault.enc"
+            $p3 = "$env:APPDATA\IranVPN\data\vault.enc"
             foreach ($p in @($p1, $p2, $p3)) {
               if (Test-Path $p) { return $p }
             }
@@ -183,12 +183,12 @@ jobs:
           Run-ClickRegression "Import-Connect-Disconnect-v2.2.1" $appExe @("--import-file=$cfgFile")
           $vp = Get-VaultPath
           Write-Host "VAULT_AFTER_IMPORT=$vp"
-          if (!$vp) { throw "vault.json missing after import!" }
+          if (!$vp) { throw "vault.enc missing after import!" }
           $len1 = (Get-Item $vp).Length
           Write-Host "VAULT_SIZE_BYTES=$len1"
-          if ($len1 -lt 10) { throw "vault.json unexpectedly empty!" }
+          if ($len1 -lt 10) { throw "vault.enc unexpectedly empty!" }
 
-          # --- TEST 3: Upgrade from v2.0.0 -> v2.2.1 preserving vault.json ---
+          # --- TEST 3: Upgrade from v2.0.0 -> v2.2.1 preserving vault.enc ---
           $exe200 = "$env:TEMP\IranVPN-v200-x64.exe"
           curl.exe -fSL -o $exe200 "https://github.com/amraliiu88/IranVPN/releases/download/v2.0.0/IranVPN-Windows-x64-Setup.exe"
           Remove-Item -Path "C:\Program Files\IranVPN\data\*" -Recurse -Force -ErrorAction SilentlyContinue
@@ -196,22 +196,22 @@ jobs:
           $p200 = Start-Process -FilePath $exe200 -ArgumentList "/S" -Wait -PassThru
           Write-Host "V200_INSTALL_EXIT=$($p200.ExitCode)"
           $seedProc = Start-Process -FilePath $appExe -ArgumentList "--skip-splash","--import-file=$cfgFile" -PassThru
-          Start-Sleep -Seconds 5
+          Start-Sleep -Seconds 6
           if (!$seedProc.HasExited) { Stop-Process -Id $seedProc.Id -Force; Start-Sleep -Milliseconds 800 }
           $vpBefore = Get-VaultPath
-          if (!$vpBefore) { throw "v2.0.0 failed to create vault.json before upgrade!" }
+          if (!$vpBefore) { throw "v2.0.0 failed to create vault.enc before upgrade!" }
           $hashBefore = (Get-FileHash $vpBefore -Algorithm SHA256).Hash
           Write-Host "V200_VAULT_BEFORE=$vpBefore SHA256=$hashBefore"
           $pUpg200 = Start-Process -FilePath $exe221 -ArgumentList "/S" -Wait -PassThru
           Write-Host "UPGRADE_V200_TO_V221_EXIT=$($pUpg200.ExitCode)"
           $vpAfter = Get-VaultPath
-          if (!$vpAfter) { throw "vault.json LOST during v2.0.0 -> v2.2.1 upgrade!" }
+          if (!$vpAfter) { throw "vault.enc LOST during v2.0.0 -> v2.2.1 upgrade!" }
           $hashAfter = (Get-FileHash $vpAfter -Algorithm SHA256).Hash
           Write-Host "V221_VAULT_AFTER_V200=$vpAfter SHA256=$hashAfter"
-          if ($hashBefore -ne $hashAfter) { throw "vault.json changed during v2.0.0 -> v2.2.1 upgrade!" }
+          if ($hashBefore -ne $hashAfter) { throw "vault.enc changed during v2.0.0 -> v2.2.1 upgrade!" }
           Run-ClickRegression "Upgrade-v2.0.0-to-v2.2.1" $appExe @()
 
-          # --- TEST 4: Upgrade from v2.2.0 -> v2.2.1 preserving vault.json ---
+          # --- TEST 4: Upgrade from v2.2.0 -> v2.2.1 preserving vault.enc ---
           $exe220 = "$env:TEMP\IranVPN-v220-x64.exe"
           curl.exe -fSL -o $exe220 "https://github.com/amraliiu88/IranVPN/releases/download/v2.2.0/IranVPN-Windows-x64-Setup.exe"
           Remove-Item -Path "C:\Program Files\IranVPN\data\*" -Recurse -Force -ErrorAction SilentlyContinue
@@ -219,19 +219,19 @@ jobs:
           $p220 = Start-Process -FilePath $exe220 -ArgumentList "/S" -Wait -PassThru
           Write-Host "V220_INSTALL_EXIT=$($p220.ExitCode)"
           $seedProc2 = Start-Process -FilePath $appExe -ArgumentList "--skip-splash","--import-file=$cfgFile" -PassThru
-          Start-Sleep -Seconds 5
+          Start-Sleep -Seconds 6
           if (!$seedProc2.HasExited) { Stop-Process -Id $seedProc2.Id -Force; Start-Sleep -Milliseconds 800 }
           $vpBefore2 = Get-VaultPath
-          if (!$vpBefore2) { throw "v2.2.0 failed to create vault.json before upgrade!" }
+          if (!$vpBefore2) { throw "v2.2.0 failed to create vault.enc before upgrade!" }
           $hashBefore2 = (Get-FileHash $vpBefore2 -Algorithm SHA256).Hash
           Write-Host "V220_VAULT_BEFORE=$vpBefore2 SHA256=$hashBefore2"
           $pUpg220 = Start-Process -FilePath $exe221 -ArgumentList "/S" -Wait -PassThru
           Write-Host "UPGRADE_V220_TO_V221_EXIT=$($pUpg220.ExitCode)"
           $vpAfter2 = Get-VaultPath
-          if (!$vpAfter2) { throw "vault.json LOST during v2.2.0 -> v2.2.1 upgrade!" }
+          if (!$vpAfter2) { throw "vault.enc LOST during v2.2.0 -> v2.2.1 upgrade!" }
           $hashAfter2 = (Get-FileHash $vpAfter2 -Algorithm SHA256).Hash
           Write-Host "V221_VAULT_AFTER_V220=$vpAfter2 SHA256=$hashAfter2"
-          if ($hashBefore2 -ne $hashAfter2) { throw "vault.json changed during v2.2.0 -> v2.2.1 upgrade!" }
+          if ($hashBefore2 -ne $hashAfter2) { throw "vault.enc changed during v2.2.0 -> v2.2.1 upgrade!" }
           Run-ClickRegression "Upgrade-v2.2.0-to-v2.2.1" $appExe @()
           Write-Host "ALL_WINDOWS_UI_REGRESSIONS=PASS"
 
@@ -258,6 +258,57 @@ jobs:
           curl -fSL -o v200.apk "https://github.com/amraliiu88/IranVPN/releases/download/v2.0.0/IranVPN-Android.apk"
           curl -fSL -o v210.apk "https://github.com/amraliiu88/IranVPN/releases/download/v2.1.0-android/IranVPN-Android.apk"
           curl -fSL -o v220.apk "https://github.com/amraliiu88/IranVPN/releases/download/v2.2.0/IranVPN-Android-Universal.apk"
+      - name: Write API 35 test script
+        run: |
+          cat > /tmp/android_api35.sh <<'EOF'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          echo "=== CLEAN INSTALL v2.2.1 Universal ==="
+          adb logcat -c
+          adb install /tmp/v221/IranVPN-Android-Universal.apk
+          adb shell am start -n org.omnitunnel.vpn/.MainActivity
+          sleep 6
+          PID=$(adb shell pidof org.omnitunnel.vpn | tr -d '\r')
+          echo "CLEAN_PID=$PID"
+          if [ -z "$PID" ]; then
+            adb logcat -d -s AndroidRuntime:E System.err:* | tail -n 60
+            exit 1
+          fi
+          # Tap across bottom bar slots (Configs/Speed/Settings/Home)
+          adb shell input tap 400 2250; sleep 1
+          adb shell input tap 680 2250; sleep 1
+          adb shell input tap 950 2250; sleep 1
+          adb shell input tap 135 2250; sleep 1
+          PID2=$(adb shell pidof org.omnitunnel.vpn | tr -d '\r')
+          echo "POST_TAP_PID=$PID2"
+          test -n "$PID2"
+          echo "=== PACKAGE & WIDGET CHECK ==="
+          adb shell dumpsys package org.omnitunnel.vpn | grep -E "versionCode|versionName|minSdk|targetSdk|IranVpnWidget" | head -n 20
+          adb shell dumpsys appwidget | grep -i -A 3 "IranVpnWidgetProvider"
+          ERRS=$(adb logcat -d -s AndroidRuntime:E | grep -i "omnitunnel" || true)
+          echo "ANDROID_RUNTIME_ERRS=$ERRS"
+          test -z "$ERRS"
+
+          for tag in v103 v200 v210 v220; do
+            echo "=== UPGRADE $tag -> v2.2.1 ==="
+            adb uninstall org.omnitunnel.vpn
+            adb install /tmp/old/${tag}.apk
+            adb install -r /tmp/v221/IranVPN-Android-Universal.apk
+            VER=$(adb shell dumpsys package org.omnitunnel.vpn | grep "versionName=" | head -n 1 | tr -d '\r')
+            echo "AFTER_${tag}_UPGRADE: $VER"
+            echo "$VER" | grep -q "2.2.1"
+            adb shell am start -n org.omnitunnel.vpn/.MainActivity
+            sleep 5
+            UPID=$(adb shell pidof org.omnitunnel.vpn | tr -d '\r')
+            echo "UPGRADE_${tag}_PID=$UPID"
+            if [ -z "$UPID" ]; then
+              adb logcat -d -s AndroidRuntime:E System.err:* | tail -n 50
+              exit 1
+            fi
+          done
+          echo "ALL_ANDROID_API35_TESTS=PASS"
+          EOF
+          chmod +x /tmp/android_api35.sh
       - name: Clean install, tab taps, widget export check, and full upgrade matrix (API 35)
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -266,46 +317,7 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disable-animations: true
-          script: |
-            set -e
-            echo "=== CLEAN INSTALL v2.2.1 Universal ==="
-            adb logcat -c
-            adb install /tmp/v221/IranVPN-Android-Universal.apk
-            adb shell am start -n org.omnitunnel.vpn/.MainActivity
-            sleep 5
-            PID=$(adb shell pidof org.omnitunnel.vpn | tr -d '\r')
-            echo "CLEAN_PID=$PID"
-            test -n "$PID"
-            # Tap across bottom bar slots (Home/Configs/Speed/Settings)
-            adb shell input tap 400 2250; sleep 1
-            adb shell input tap 680 2250; sleep 1
-            adb shell input tap 950 2250; sleep 1
-            adb shell input tap 135 2250; sleep 1
-            PID2=$(adb shell pidof org.omnitunnel.vpn | tr -d '\r')
-            echo "POST_TAP_PID=$PID2"
-            test -n "$PID2"
-            echo "=== PACKAGE & WIDGET CHECK ==="
-            adb shell dumpsys package org.omnitunnel.vpn | grep -E "versionCode|versionName|minSdk|targetSdk|IranVpnWidget" | head -n 20
-            adb shell dumpsys appwidget | grep -i -A 3 "IranVpnWidgetProvider"
-            ERRS=$(adb logcat -d -s AndroidRuntime:E | grep -i "omnitunnel" || true)
-            echo "ANDROID_RUNTIME_ERRS=$ERRS"
-            test -z "$ERRS"
-
-            for tag in v103 v200 v210 v220; do
-              echo "=== UPGRADE $tag -> v2.2.1 ==="
-              adb uninstall org.omnitunnel.vpn
-              adb install /tmp/old/${tag}.apk
-              adb install -r /tmp/v221/IranVPN-Android-Universal.apk
-              VER=$(adb shell dumpsys package org.omnitunnel.vpn | grep "versionName=" | head -n 1 | tr -d '\r')
-              echo "AFTER_${tag}_UPGRADE: $VER"
-              echo "$VER" | grep -q "2.2.1"
-              adb shell am start -n org.omnitunnel.vpn/.MainActivity
-              sleep 4
-              UPID=$(adb shell pidof org.omnitunnel.vpn | tr -d '\r')
-              echo "UPGRADE_${tag}_PID=$UPID"
-              test -n "$UPID"
-            done
-            echo "ALL_ANDROID_API35_TESTS=PASS"
+          script: bash /tmp/android_api35.sh
 
   android-api28-regression:
     needs: stage-and-verify
@@ -323,6 +335,28 @@ jobs:
         with:
           name: v221-test-binaries
           path: /tmp/v221
+      - name: Write API 28 test script
+        run: |
+          cat > /tmp/android_api28.sh <<'EOF'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          echo "=== CLEAN INSTALL v2.2.1 Universal on API 28 ==="
+          adb logcat -c
+          adb install /tmp/v221/IranVPN-Android-Universal.apk
+          adb shell am start -n org.omnitunnel.vpn/.MainActivity
+          sleep 6
+          PID=$(adb shell pidof org.omnitunnel.vpn | tr -d '\r')
+          echo "API28_PID=$PID"
+          if [ -z "$PID" ]; then
+            adb logcat -d -s AndroidRuntime:E System.err:* | tail -n 60
+            exit 1
+          fi
+          ERRS=$(adb logcat -d -s AndroidRuntime:E | grep -i "omnitunnel" || true)
+          echo "API28_RUNTIME_ERRS=$ERRS"
+          test -z "$ERRS"
+          echo "ALL_ANDROID_API28_TESTS=PASS"
+          EOF
+          chmod +x /tmp/android_api28.sh
       - name: Clean install & launch on Android 9 (API 28)
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -331,20 +365,7 @@ jobs:
           arch: x86_64
           profile: pixel_2
           disable-animations: true
-          script: |
-            set -e
-            echo "=== CLEAN INSTALL v2.2.1 Universal on API 28 ==="
-            adb logcat -c
-            adb install /tmp/v221/IranVPN-Android-Universal.apk
-            adb shell am start -n org.omnitunnel.vpn/.MainActivity
-            sleep 5
-            PID=$(adb shell pidof org.omnitunnel.vpn | tr -d '\r')
-            echo "API28_PID=$PID"
-            test -n "$PID"
-            ERRS=$(adb logcat -d -s AndroidRuntime:E | grep -i "omnitunnel" || true)
-            echo "API28_RUNTIME_ERRS=$ERRS"
-            test -z "$ERRS"
-            echo "ALL_ANDROID_API28_TESTS=PASS"
+          script: bash /tmp/android_api28.sh
 
   publish-prerelease:
     needs: [stage-and-verify, windows-ui-regression, android-api35-regression, android-api28-regression]
