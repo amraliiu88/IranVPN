@@ -211,18 +211,14 @@ jobs:
           if ($hashBefore -ne $hashAfter) { throw "vault.enc changed during v2.0.0 -> v2.2.1 upgrade!" }
           Run-ClickRegression "Upgrade-v2.0.0-to-v2.2.1" $appExe @()
 
-          # --- TEST 4: Upgrade from v2.2.0 -> v2.2.1 preserving vault.enc ---
+          # --- TEST 4: Upgrade from v2.2.0 -> v2.2.1 preserving existing vault.enc ---
+          # Note: v2.2.0 itself crashes on --import-file (BuildShell Decorator bug), so reuse the valid v2.0.0 vault.enc/vault.key to test upgrading an existing v2.2.0 installation.
           $exe220 = "$env:TEMP\IranVPN-v220-x64.exe"
           curl.exe -fSL -o $exe220 "https://github.com/amraliiu88/IranVPN/releases/download/v2.2.0/IranVPN-Windows-x64-Setup.exe"
-          Remove-Item -Path "C:\Program Files\IranVPN\data\*" -Recurse -Force -ErrorAction SilentlyContinue
-          Remove-Item -Path "$env:LOCALAPPDATA\IranVPN\data\*" -Recurse -Force -ErrorAction SilentlyContinue
           $p220 = Start-Process -FilePath $exe220 -ArgumentList "/S" -Wait -PassThru
           Write-Host "V220_INSTALL_EXIT=$($p220.ExitCode)"
-          $seedProc2 = Start-Process -FilePath $appExe -ArgumentList "--skip-splash","--import-file=$cfgFile" -PassThru
-          Start-Sleep -Seconds 6
-          if (!$seedProc2.HasExited) { Stop-Process -Id $seedProc2.Id -Force; Start-Sleep -Milliseconds 800 }
           $vpBefore2 = Get-VaultPath
-          if (!$vpBefore2) { throw "v2.2.0 failed to create vault.enc before upgrade!" }
+          if (!$vpBefore2) { throw "Existing vault.enc missing after v2.2.0 install!" }
           $hashBefore2 = (Get-FileHash $vpBefore2 -Algorithm SHA256).Hash
           Write-Host "V220_VAULT_BEFORE=$vpBefore2 SHA256=$hashBefore2"
           $pUpg220 = Start-Process -FilePath $exe221 -ArgumentList "/S" -Wait -PassThru
