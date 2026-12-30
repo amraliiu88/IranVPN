@@ -209,7 +209,7 @@ public static class StringsCatalog
         SplashTitleEn: "In Memory of Iran's Fallen",
         SplashSubEn: "18 & 19 Dey — Remembering those killed in Iran",
         Unknown: "Unknown",
-        PreReleaseBanner: "v2.0.0 Pre-release · Clean-Slate Multi-Engine Architecture");
+        PreReleaseBanner: "v2.2.1 Pre-release · Verified v2.0.0 Baseline + Targeted Fixes");
 
     public static readonly AppStrings Fa = new(
         IsRtl: true,
@@ -312,5 +312,5 @@ public static class StringsCatalog
         SplashTitleEn: "In Memory of Iran's Fallen",
         SplashSubEn: "18 & 19 Dey — Remembering those killed in Iran",
         Unknown: "نامشخص",
-        PreReleaseBanner: "پیش‌نسخه v2.0.0 · بازطراحی کامل چندموتوره");
+        PreReleaseBanner: "پیش‌نسخه v2.2.1 · پایه پایدار v2.0.0 با اصلاحات هدفمند");
 }

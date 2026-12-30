@@ -136,7 +136,7 @@ public static class DependencyVerifier
         var sb = new StringBuilder();
         sb.AppendLine("$ErrorActionPreference = 'Continue'");
         sb.AppendLine($"$log = {OsVpnBuilder.PsQuote(logPath)}");
-        sb.AppendLine($"'Iran VPN v2.0.0 Driver Repair (OSArch={RuntimeInformation.OSArchitecture}, ProcArch={RuntimeInformation.ProcessArchitecture})' | Out-File -FilePath $log -Encoding UTF8");
+        sb.AppendLine($"'Iran VPN v2.2.1 Driver Repair (OSArch={RuntimeInformation.OSArchitecture}, ProcArch={RuntimeInformation.ProcessArchitecture})' | Out-File -FilePath $log -Encoding UTF8");
         if (File.Exists(tapInf)) sb.AppendLine($"& {OsVpnBuilder.PsQuote(pnputil)} /add-driver {OsVpnBuilder.PsQuote(tapInf)} /install *>> $log");
         if (File.Exists(dcoInf)) sb.AppendLine($"& {OsVpnBuilder.PsQuote(pnputil)} /add-driver {OsVpnBuilder.PsQuote(dcoInf)} /install *>> $log");
         if (File.Exists(tapctl))
