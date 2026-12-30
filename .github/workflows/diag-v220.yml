@@ -1,0 +1,131 @@
+name: Diagnose v2.2.0 Regressions (Real Android Emulator + Windows Runner)
+on:
+  push:
+    branches: [diag/v220-repro]
+
+jobs:
+  android-api35:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Enable KVM perms
+        run: |
+          if [ -e /dev/kvm ]; then
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+            sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+            ls -la /dev/kvm
+          else
+            echo "NO /dev/kvm"
+          fi
+      - name: Download released APKs
+        run: |
+          mkdir -p /tmp/apks && cd /tmp/apks
+          curl -fSL -o v103.apk "https://github.com/amraliiu88/IranVPN/releases/download/v1.0.3/IranVPN-Android.apk"
+          curl -fSL -o v200.apk "https://github.com/amraliiu88/IranVPN/releases/download/v2.0.0/IranVPN-Android.apk"
+          curl -fSL -o v210.apk "https://github.com/amraliiu88/IranVPN/releases/download/v2.1.0-android/IranVPN-Android.apk"
+          curl -fSL -o v220-univ.apk "https://github.com/amraliiu88/IranVPN/releases/download/v2.2.0/IranVPN-Android-Universal.apk"
+          curl -fSL -o v220-arm64.apk "https://github.com/amraliiu88/IranVPN/releases/download/v2.2.0/IranVPN-Android-arm64-v8a.apk"
+          ls -lh
+      - name: Install & Upgrade diagnostics on Android 15 (API 35)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: |
+            set +e
+            echo "=== DEVICE ==="
+            adb shell getprop ro.build.version.release
+            adb shell getprop ro.build.version.sdk
+            adb shell getprop ro.product.cpu.abilist
+            echo "=== TEST 1: Clean install v2.2.0 Universal ==="
+            adb logcat -c
+            adb install /tmp/apks/v220-univ.apk
+            echo "RC_CLEAN_V220=$?"
+            adb logcat -d -s PackageManager:* PackageInstaller:* System.err:* | tail -n 60
+            adb shell am start -n org.omnitunnel.vpn/.MainActivity
+            sleep 4
+            adb shell pidof org.omnitunnel.vpn
+            adb shell dumpsys package org.omnitunnel.vpn | grep -E "versionCode|versionName|signatures|minSdk|targetSdk" | head -n 20
+            adb logcat -d -s AndroidRuntime:E System.err:* | tail -n 40
+            echo "=== TEST 2: Uninstall & clean v1.0.3 -> upgrade v2.2.0 ==="
+            adb uninstall org.omnitunnel.vpn
+            adb install /tmp/apks/v103.apk; echo "RC_V103=$?"
+            adb install -r /tmp/apks/v220-univ.apk; echo "RC_UPG_V103_V220=$?"
+            echo "=== TEST 3: Uninstall & clean v2.0.0 -> upgrade v2.2.0 ==="
+            adb uninstall org.omnitunnel.vpn
+            adb install /tmp/apks/v200.apk; echo "RC_V200=$?"
+            adb install -r /tmp/apks/v220-univ.apk; echo "RC_UPG_V200_V220=$?"
+            echo "=== TEST 4: Uninstall & clean v2.1.0 -> upgrade v2.2.0 ==="
+            adb uninstall org.omnitunnel.vpn
+            adb install /tmp/apks/v210.apk; echo "RC_V210=$?"
+            adb install -r /tmp/apks/v220-univ.apk; echo "RC_UPG_V210_V220=$?"
+            echo "=== TEST 5: Try arm64 APK on x86_64 emulator (expected NO_MATCHING_ABIS) ==="
+            adb uninstall org.omnitunnel.vpn
+            adb install /tmp/apks/v220-arm64.apk; echo "RC_ARM64_ON_X86=$?"
+            echo "=== TEST 6: Re-install v2.2.0 Universal and test launcher appwidget listing ==="
+            adb install /tmp/apks/v220-univ.apk
+            adb shell dumpsys appwidget | grep -i -A 4 "omnitunnel" || echo "WIDGET_NOT_LISTED"
+
+  windows-v220:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Download, install, launch & click through released v2.2.0 x64 EXE
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Continue"
+          $exe = "$env:TEMP\IranVPN-Windows-x64-Setup.exe"
+          curl.exe -fSL -o $exe "https://github.com/amraliiu88/IranVPN/releases/download/v2.2.0/IranVPN-Windows-x64-Setup.exe"
+          Write-Host "Installing silently..."
+          $p = Start-Process -FilePath $exe -ArgumentList "/S" -Wait -PassThru
+          Write-Host "INSTALL_EXIT=$($p.ExitCode)"
+          $appDir = "C:\Program Files\IranVPN"
+          $appExe = "$appDir\IranVPN.exe"
+          Write-Host "EXISTS_EXE=$(Test-Path $appExe)"
+          if (Test-Path "$appDir\data\install-report.txt") { Get-Content "$appDir\data\install-report.txt" }
+          wevtutil cl Application 2>$null
+          $proc = Start-Process -FilePath $appExe -ArgumentList "--skip-splash" -PassThru
+          Start-Sleep -Seconds 5
+          Write-Host "ALIVE_AT_5S=$(!$proc.HasExited) PID=$($proc.Id)"
+          if (!$proc.HasExited) {
+            Add-Type -AssemblyName System.Windows.Forms
+            Add-Type @"
+              using System;
+              using System.Runtime.InteropServices;
+              public struct RECT { public int Left, Top, Right, Bottom; }
+              public class Win32 {
+                [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+                [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+                [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+                [DllImport("user32.dll")] public static extern void mouse_event(int f, int dx, int dy, int d, int e);
+              }
+          "@
+            $hwnd = $proc.MainWindowHandle
+            Write-Host "MAIN_HWND=$hwnd"
+            $r = New-Object RECT
+            [Win32]::GetWindowRect($hwnd, [ref]$r) | Out-Null
+            Write-Host "RECT=$($r.Left),$($r.Top),$($r.Right),$($r.Bottom)"
+            [Win32]::SetForegroundWindow($hwnd) | Out-Null
+            Start-Sleep -Milliseconds 500
+            function ClickRel($dx, $dy, $label) {
+              if ($proc.HasExited) { Write-Host "ALREADY_EXITED_BEFORE_$label"; return }
+              [Win32]::SetCursorPos($r.Left + $dx, $r.Top + $dy) | Out-Null
+              [Win32]::mouse_event(0x0002, 0, 0, 0, 0)
+              [Win32]::mouse_event(0x0004, 0, 0, 0, 0)
+              Start-Sleep -Milliseconds 1200
+              Write-Host "CLICK_$label ALIVE=$(!$proc.HasExited) EXIT=$(if($proc.HasExited){$proc.ExitCode}else{'running'})"
+            }
+            ClickRel 120 158 "Configs"
+            ClickRel 120 200 "SpeedTest"
+            ClickRel 120 295 "Settings"
+            ClickRel 120 118 "Home"
+            ClickRel 530 420 "ConnectOrb"
+          }
+          Start-Sleep -Seconds 2
+          Write-Host "FINAL_ALIVE=$(!$proc.HasExited)"
+          if (!$proc.HasExited) { Stop-Process -Id $proc.Id -Force }
+          Write-Host "=== WINDOWS APPLICATION EVENT LOG (.NET / APP CRASH) ==="
+          Get-WinEvent -FilterHashtable @{LogName='Application'; Level=1,2} -MaxEvents 10 -ErrorAction SilentlyContinue | Format-List TimeCreated, ProviderName, Id, Message
