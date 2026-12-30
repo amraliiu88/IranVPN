@@ -80,6 +80,23 @@ public sealed class CoreAndEngineTests
     }
 
     [Fact]
+    public void Parser_DetectsSubscriptionUrlAndRejectsEncryptedNpvVariants()
+    {
+        var rSub = ConfigParser.ParseBatch("https://panel.example.com/sub/abc123", []);
+        Assert.Equal("SUBSCRIPTION_URL", rSub.Items[0].Status);
+
+        var rProxy = ConfigParser.ParseBatch("https://user:pass@proxy.example.com:8443#HTTPS", []);
+        Assert.Equal(1, rProxy.Imported);
+
+        var rNpvt = ConfigParser.ParseBatch("npvt1:opaqueencryptedblob", []);
+        Assert.Equal("INCOMPATIBLE", rNpvt.Items[0].Status);
+        Assert.Contains("encrypted", rNpvt.Items[0].Reason, StringComparison.OrdinalIgnoreCase);
+
+        var rAppKey = ConfigParser.ParseBatch("{\"AppKey\":\"abc\",\"Data\":\"xyz\"}", []);
+        Assert.Equal("INCOMPATIBLE", rAppKey.Items[0].Status);
+    }
+
+    [Fact]
     public async Task SingBoxConfigBuilder_All14ProtocolsPassRealSingBoxCheck()
     {
         Assert.True(File.Exists(SingBoxBin), "sing-box-linux-amd64 missing in cache");

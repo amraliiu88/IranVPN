@@ -81,6 +81,9 @@ public static class ConfigParser
         var lines = SplitLines(text);
         if (lines.Count == 1 && !lines[0].Contains("://") && !lines[0].StartsWith("t.me/", StringComparison.OrdinalIgnoreCase)
             && !lines[0].StartsWith("npvs1:", StringComparison.OrdinalIgnoreCase)
+            && !lines[0].StartsWith("npvt1:", StringComparison.OrdinalIgnoreCase)
+            && !lines[0].EndsWith(".npvs", StringComparison.OrdinalIgnoreCase)
+            && !lines[0].EndsWith(".npvt", StringComparison.OrdinalIgnoreCase)
             && !lines[0].StartsWith("NPV", StringComparison.OrdinalIgnoreCase))
         {
             var decoded = TryDecodeBase64Utf8(lines[0]);
@@ -128,17 +131,21 @@ public static class ConfigParser
     {
         var snippet = line.Length > 64 ? line[..64] + "..." : line;
 
-        if (line.StartsWith("npvs1:", StringComparison.OrdinalIgnoreCase))
-            return new(snippet, "INCOMPATIBLE", Reason: "Encrypted NPV Tunnel container (npvs1:) has no public specification.");
+        if (line.StartsWith("npvs1:", StringComparison.OrdinalIgnoreCase)
+            || line.StartsWith("npvt1:", StringComparison.OrdinalIgnoreCase)
+            || line.StartsWith("NPVS", StringComparison.Ordinal)
+            || line.EndsWith(".npvs", StringComparison.OrdinalIgnoreCase)
+            || line.EndsWith(".npvt", StringComparison.OrdinalIgnoreCase))
+            return new(snippet, "INCOMPATIBLE", Reason: "Encrypted/proprietary NPV Tunnel format (.npvt/.npvs/npvs1:/npvt1:) has no public specification and cannot be imported without bypassing encryption.");
 
         if (line.StartsWith("NPVO1:", StringComparison.OrdinalIgnoreCase) || line.StartsWith("NPVT1:", StringComparison.OrdinalIgnoreCase))
         {
             var b64 = line[6..].Trim();
             var decoded = TryDecodeBase64Utf8(b64);
             if (string.IsNullOrWhiteSpace(decoded))
-                return new(snippet, "INVALID", Reason: "Could not decode NPV payload.");
+                return new(snippet, "INCOMPATIBLE", Reason: "Could not decode NPV payload (may be encrypted/proprietary .npvt/.npvs container).");
             var res = ParseJsonDocument(decoded).FirstOrDefault();
-            return res ?? new(snippet, "INVALID", Reason: "Unsupported NPV payload structure.");
+            return res ?? new(snippet, "INCOMPATIBLE", Reason: "Unsupported or encrypted NPV payload structure.");
         }
 
         if (line.StartsWith("https://t.me/", StringComparison.OrdinalIgnoreCase) ||
@@ -157,6 +164,12 @@ public static class ConfigParser
             return new(snippet, "INVALID", Reason: "Unrecognized config format or missing URI scheme.");
 
         var scheme = line[..idx].ToLowerInvariant();
+        if (scheme is "http" or "https")
+        {
+            if (Uri.TryCreate(line, UriKind.Absolute, out var httpUri) && string.IsNullOrWhiteSpace(httpUri.UserInfo) && !string.IsNullOrWhiteSpace(httpUri.Host))
+                return new(line, "SUBSCRIPTION_URL", Reason: "Detected HTTP/HTTPS subscription URL.");
+        }
+
         return scheme switch
         {
             "vless" => ParseVless(line, snippet),
@@ -850,6 +863,13 @@ public static class ConfigParser
                     }
                 }
                 if (list.Count > 0) return list;
+
+                // Encrypted proprietary NPV container (e.g., AppKey + Data/Config)
+                if (root.TryGetProperty("AppKey", out _) || (root.TryGetProperty("npvs", out _)))
+                {
+                    list.Add(new("NPV Encrypted", "INCOMPATIBLE", Reason: "Encrypted/proprietary NPV Tunnel container has no public specification and cannot be imported without bypassing encryption."));
+                    return list;
+                }
 
                 // Direct Iran VPN JSON profile
                 if (root.TryGetProperty("protocol", out _) && root.TryGetProperty("server", out _))

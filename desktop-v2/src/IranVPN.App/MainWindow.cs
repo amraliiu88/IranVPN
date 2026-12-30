@@ -742,15 +742,61 @@ public sealed class MainWindow : Window
         var header = new StackPanel { Spacing = 6, Margin = new Thickness(0, 0, 0, 8), Children = { topBar, searchBox, _pingProgressText } };
         if (_multiSelectMode)
         {
-            var bulkBar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-            bulkBar.Children.Add(MakeDangerButton($"Delete Selected ({_selectedIds.Count})", () =>
+            var bulkBar = new WrapPanel { Orientation = Orientation.Horizontal };
+            Control Spaced(Control c) { c.Margin = new Thickness(0, 0, 6, 4); return c; }
+            bulkBar.Children.Add(Spaced(new TextBlock { Text = $"{_selectedIds.Count} selected", FontSize = 11.5, FontWeight = FontWeight.SemiBold, Foreground = AccentBrush, VerticalAlignment = VerticalAlignment.Center }));
+            bulkBar.Children.Add(Spaced(MakeSecondaryButton("Select All", () =>
             {
-                _vault.Update(v => v.Profiles.RemoveAll(x => _selectedIds.Contains(x.Id)));
-                _selectedIds.Clear();
-                _multiSelectMode = false;
-                BuildShell();
-            }));
-            bulkBar.Children.Add(MakeSecondaryButton(S.Cancel, () => { _selectedIds.Clear(); _multiSelectMode = false; BuildShell(); }));
+                foreach (var x in GetFilteredSortedProfiles()) _selectedIds.Add(x.Id);
+                RenderActiveTab();
+            })));
+            bulkBar.Children.Add(Spaced(MakeSecondaryButton("Clear", () => { _selectedIds.Clear(); RenderActiveTab(); })));
+            bulkBar.Children.Add(Spaced(MakeSecondaryButton("Ping Selected", () =>
+            {
+                var subset = _vault.Data.Profiles.Where(x => _selectedIds.Contains(x.Id)).ToList();
+                if (subset.Count == 0) { ShowToast("No configs selected.", true); return; }
+                StartPingAll(subset);
+            })));
+            bulkBar.Children.Add(Spaced(MakeSecondaryButton(S.RemoveDuplicates, OpenRemoveDuplicatesModal)));
+            bulkBar.Children.Add(Spaced(MakeDangerButton($"Delete Selected ({_selectedIds.Count})", () =>
+            {
+                var ids = _selectedIds.ToHashSet();
+                if (ids.Count == 0) { ShowToast("No configs selected.", true); return; }
+                var body = new StackPanel
+                {
+                    Spacing = 10,
+                    Children =
+                    {
+                        new TextBlock { Text = $"Delete {ids.Count} selected config(s)? This cannot be undone.", Foreground = FgBrush, TextWrapping = TextWrapping.Wrap },
+                        new StackPanel
+                        {
+                            Orientation = Orientation.Horizontal, Spacing = 8,
+                            Children =
+                            {
+                                MakeDangerButton("Confirm Delete", async () =>
+                                {
+                                    if (ids.Contains(_supervisor.Snapshot.ActiveProfileId ?? ""))
+                                        await _supervisor.DisconnectAsync();
+                                    _vault.Update(v =>
+                                    {
+                                        v.Profiles.RemoveAll(x => ids.Contains(x.Id));
+                                        if (ids.Contains(v.Preferences.SelectedProfileId ?? ""))
+                                            v.Preferences.SelectedProfileId = v.Profiles.FirstOrDefault()?.Id ?? "";
+                                    });
+                                    _selectedIds.Clear();
+                                    _multiSelectMode = false;
+                                    CloseModal();
+                                    BuildShell();
+                                    ShowToast($"Deleted {ids.Count} config(s).");
+                                }),
+                                MakeSecondaryButton(S.Cancel, CloseModal)
+                            }
+                        }
+                    }
+                };
+                ShowModal("Confirm Bulk Delete", body);
+            })));
+            bulkBar.Children.Add(Spaced(MakeSecondaryButton(S.Cancel, () => { _selectedIds.Clear(); _multiSelectMode = false; BuildShell(); })));
             header.Children.Add(bulkBar);
         }
 
@@ -765,12 +811,8 @@ public sealed class MainWindow : Window
         };
     }
 
-    private void PopulateConfigsList()
+    private List<VpnProfile> GetFilteredSortedProfiles()
     {
-        if (_configsListHost == null) return;
-        _configsListHost.Children.Clear();
-        if (_configsCountBadge != null) _configsCountBadge.Text = $"{S.TabConfigs} ({_vault.Data.Profiles.Count})";
-
         var q = _vault.Data.Profiles.AsEnumerable();
         if (!string.IsNullOrWhiteSpace(_searchQuery))
             q = q.Where(p => p.Name.Contains(_searchQuery, StringComparison.OrdinalIgnoreCase) || p.Protocol.Contains(_searchQuery, StringComparison.OrdinalIgnoreCase) || p.Server.Contains(_searchQuery, StringComparison.OrdinalIgnoreCase));
@@ -784,8 +826,16 @@ public sealed class MainWindow : Window
             "proto" => q.OrderBy(p => p.Protocol),
             _ => q.OrderByDescending(p => p.IsFavorite).ThenByDescending(p => p.LastUsedAt).ThenByDescending(p => p.UpdatedAt)
         };
+        return q.ToList();
+    }
 
-        var items = q.ToList();
+    private void PopulateConfigsList()
+    {
+        if (_configsListHost == null) return;
+        _configsListHost.Children.Clear();
+        if (_configsCountBadge != null) _configsCountBadge.Text = $"{S.TabConfigs} ({_vault.Data.Profiles.Count})";
+
+        var items = GetFilteredSortedProfiles();
         if (items.Count == 0)
         {
             _configsListHost.Children.Add(MakeCard(new TextBlock { Text = S.NoConfigSelected, Foreground = MutedBrush, HorizontalAlignment = HorizontalAlignment.Center }, padding: new Thickness(18)));
@@ -895,33 +945,118 @@ public sealed class MainWindow : Window
             CloseModal(); PopulateConfigsList();
         }));
         sp.Children.Add(MakeRowButton("Multi-Select / Bulk Delete", () => { _multiSelectMode = !_multiSelectMode; _selectedIds.Clear(); CloseModal(); BuildShell(); }));
+        sp.Children.Add(MakeRowButton($"Manage Subscriptions ({_vault.Data.Subscriptions.Count})", OpenSubscriptionsModal));
         sp.Children.Add(MakeRowButton(S.RefreshSubs, async () => { CloseModal(); await RefreshSubscriptionsAsync(); }));
         sp.Children.Add(MakeRowButton(S.BackupExport, async () => { CloseModal(); await ExportBackupAsync(); }));
         sp.Children.Add(MakeRowButton(S.RestoreImport, async () => { CloseModal(); await RestoreBackupAsync(); }));
-        sp.Children.Add(MakeRowButton(S.RemoveDuplicates, () =>
-        {
-            var dups = ConfigParser.FindDuplicates(_vault.Data.Profiles);
-            if (dups.Count == 0) { CloseModal(); ShowToast("No duplicate configs found."); return; }
-            var body = new StackPanel { Spacing = 8 };
-            body.Children.Add(new TextBlock { Text = $"Found {dups.Count} duplicate config(s):", Foreground = FgBrush });
-            body.Children.Add(new TextBlock { Text = string.Join("\n", dups.Take(8).Select(d => $"• {d.Name} ({d.Protocol})")), Foreground = MutedBrush, FontSize = 11.5 });
-            body.Children.Add(MakeDangerButton("Confirm Delete Duplicates", () =>
-            {
-                var ids = dups.Select(x => x.Id).ToHashSet();
-                _vault.Update(v => v.Profiles.RemoveAll(x => ids.Contains(x.Id)));
-                CloseModal(); PopulateConfigsList(); ShowToast($"Removed {dups.Count} duplicate(s).");
-            }));
-            ShowModal(S.RemoveDuplicates, body);
-        }));
+        sp.Children.Add(MakeRowButton(S.RemoveDuplicates, OpenRemoveDuplicatesModal));
         ShowModal(S.MenuTitle, sp);
     }
 
-    private void StartPingAll()
+    private void OpenRemoveDuplicatesModal()
+    {
+        var dups = ConfigParser.FindDuplicates(_vault.Data.Profiles);
+        if (dups.Count == 0) { CloseModal(); ShowToast("No duplicate configs found."); return; }
+        var body = new StackPanel { Spacing = 8 };
+        body.Children.Add(new TextBlock { Text = $"Found {dups.Count} duplicate config(s):", Foreground = FgBrush });
+        body.Children.Add(new TextBlock { Text = string.Join("\n", dups.Take(8).Select(d => $"• {d.Name} ({d.Protocol})")), Foreground = MutedBrush, FontSize = 11.5 });
+        body.Children.Add(new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = 8,
+            Children =
+            {
+                MakeDangerButton("Confirm Delete Duplicates", () =>
+                {
+                    var ids = dups.Select(x => x.Id).ToHashSet();
+                    _vault.Update(v => v.Profiles.RemoveAll(x => ids.Contains(x.Id)));
+                    CloseModal(); PopulateConfigsList(); ShowToast($"Removed {dups.Count} duplicate(s).");
+                }),
+                MakeSecondaryButton(S.Cancel, CloseModal)
+            }
+        });
+        ShowModal(S.RemoveDuplicates, body);
+    }
+
+    private void OpenSubscriptionsModal()
+    {
+        var subs = _vault.Data.Subscriptions.ToList();
+        var sp = new StackPanel { Spacing = 8 };
+        if (subs.Count == 0)
+        {
+            sp.Children.Add(new TextBlock { Text = "No subscriptions saved yet.", Foreground = MutedBrush });
+        }
+        else
+        {
+            foreach (var sub in subs)
+            {
+                var captured = sub;
+                var owned = _vault.Data.Profiles.Count(x => x.SubscriptionId == captured.Id);
+                var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+                row.Children.Add(new StackPanel
+                {
+                    Spacing = 2,
+                    Children =
+                    {
+                        new TextBlock { Text = captured.Name, FontSize = 13, FontWeight = FontWeight.SemiBold, Foreground = FgBrush },
+                        new TextBlock { Text = $"{owned} exclusive config(s) · {captured.Url}", FontSize = 10.5, Foreground = MutedBrush, TextTrimming = TextTrimming.CharacterEllipsis }
+                    }
+                });
+                var delBtn = MakeDangerButton(S.Delete, () =>
+                {
+                    var exclusiveIds = _vault.Data.Profiles.Where(x => x.SubscriptionId == captured.Id).Select(x => x.Id).ToHashSet();
+                    var keptCount = _vault.Data.Profiles.Count - exclusiveIds.Count;
+                    var confirmBody = new StackPanel
+                    {
+                        Spacing = 10,
+                        Children =
+                        {
+                            new TextBlock
+                            {
+                                Text = $"Delete subscription \"{captured.Name}\"?\n\n• {exclusiveIds.Count} config(s) exclusively owned by this subscription will be removed.\n• {keptCount} independent/other config(s) will be kept.",
+                                Foreground = FgBrush, TextWrapping = TextWrapping.Wrap
+                            },
+                            new StackPanel
+                            {
+                                Orientation = Orientation.Horizontal, Spacing = 8,
+                                Children =
+                                {
+                                    MakeDangerButton("Confirm Cascade Delete", async () =>
+                                    {
+                                        if (exclusiveIds.Contains(_supervisor.Snapshot.ActiveProfileId ?? ""))
+                                            await _supervisor.DisconnectAsync();
+                                        _vault.Update(v =>
+                                        {
+                                            v.Profiles.RemoveAll(x => exclusiveIds.Contains(x.Id));
+                                            v.Subscriptions.RemoveAll(x => x.Id == captured.Id);
+                                            if (exclusiveIds.Contains(v.Preferences.SelectedProfileId ?? ""))
+                                                v.Preferences.SelectedProfileId = v.Profiles.FirstOrDefault()?.Id ?? "";
+                                        });
+                                        CloseModal();
+                                        BuildShell();
+                                        ShowToast($"Deleted subscription and {exclusiveIds.Count} exclusive config(s); kept {keptCount}.");
+                                    }),
+                                    MakeSecondaryButton(S.Cancel, CloseModal)
+                                }
+                            }
+                        }
+                    };
+                    ShowModal("Confirm Subscription Delete", confirmBody);
+                });
+                Grid.SetColumn(delBtn, 1);
+                row.Children.Add(delBtn);
+                sp.Children.Add(MakeCard(row, padding: new Thickness(11, 8)));
+            }
+        }
+        sp.Children.Add(MakeAccentButton(S.ImportSubscription, OpenSubscriptionModal));
+        ShowModal("Subscriptions", sp);
+    }
+
+    private void StartPingAll(List<VpnProfile>? subset = null)
     {
         _pingAllCts?.Cancel();
         _pingAllCts = new CancellationTokenSource();
         var ct = _pingAllCts.Token;
-        var list = _vault.Data.Profiles.ToList();
+        var list = subset ?? _vault.Data.Profiles.ToList();
         if (list.Count == 0) return;
 
         _ = Task.Run(async () =>
@@ -1088,11 +1223,17 @@ public sealed class MainWindow : Window
         var report = ConfigParser.ParseBatch(raw, _vault.Data.Profiles);
         var added = 0;
         var incomplete = new Queue<ImportItem>();
+        var subUrls = new List<string>();
 
         _vault.Update(v =>
         {
             foreach (var it in report.Items)
             {
+                if (it.Status == "SUBSCRIPTION_URL" && !string.IsNullOrWhiteSpace(it.RawSnippet))
+                {
+                    subUrls.Add(it.RawSnippet.Trim());
+                    continue;
+                }
                 if (it.Profile != null && !string.IsNullOrEmpty(subId)) it.Profile.SubscriptionId = subId;
                 if (it.Profile != null && meta != null)
                 {
@@ -1115,14 +1256,58 @@ public sealed class MainWindow : Window
 
         PopulateConfigsList();
         UpdateHomeLive(_supervisor.Snapshot);
+        if (subUrls.Count > 0 && string.IsNullOrEmpty(subId))
+        {
+            _ = FetchDetectedSubscriptionsAsync(subUrls);
+        }
         if (incomplete.Count > 0)
         {
             PromptNextIncomplete(incomplete, added, report);
             return added;
         }
+        if (subUrls.Count > 0 && added == 0 && report.Duplicates == 0)
+        {
+            ShowToast($"Detected {subUrls.Count} subscription URL(s) — fetching...");
+            return added;
+        }
         var reasonHint = report.Items.FirstOrDefault(x => x.Status is "INVALID" or "INCOMPATIBLE")?.Reason;
         ShowToast($"Imported: {added} · Dup: {report.Duplicates} · Invalid/Unsupported: {report.Invalid + report.Incompatible}" + (reasonHint != null ? $" ({reasonHint})" : ""), added == 0 && (report.Invalid + report.Incompatible > 0));
         return added;
+    }
+
+    private async Task FetchDetectedSubscriptionsAsync(List<string> urls)
+    {
+        foreach (var url in urls.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            try
+            {
+                var meta = await ConfigParser.FetchSubscriptionAsync(url);
+                var existing = _vault.Data.Subscriptions.FirstOrDefault(x => x.Url.Equals(url, StringComparison.OrdinalIgnoreCase));
+                var sub = existing ?? new SubscriptionItem
+                {
+                    Name = string.IsNullOrWhiteSpace(meta.Title) ? "Subscription" : meta.Title,
+                    Url = url
+                };
+                sub.LastUpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                var count = HandleBatchImport(meta.Body, sub.Id, meta);
+                sub.LastCount = count;
+                sub.LastError = "";
+                _vault.Update(v =>
+                {
+                    if (existing == null) v.Subscriptions.Add(sub);
+                    else
+                    {
+                        var cur = v.Subscriptions.FirstOrDefault(x => x.Id == sub.Id);
+                        if (cur != null) { cur.LastCount = count; cur.LastUpdatedAt = sub.LastUpdatedAt; cur.LastError = ""; }
+                    }
+                });
+                BuildShell();
+            }
+            catch (Exception ex)
+            {
+                ShowToast($"Subscription fetch failed: {ex.Message}", true);
+            }
+        }
     }
 
     private void PromptNextIncomplete(Queue<ImportItem> queue, int added, BatchImportReport report)
