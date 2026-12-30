@@ -177,7 +177,7 @@ jobs:
                 [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
                 [DllImport("user32.dll")] public static extern void mouse_event(int f, int dx, int dy, int d, int e);
               }
-            "@
+          "@
 
             function Click-Orb($proc) {
               $hwnd = [IntPtr]::Zero
@@ -552,10 +552,10 @@ jobs:
           import base64
           from pathlib import Path
           d = Path("/tmp/qa/files"); d.mkdir(parents=True, exist_ok=True)
-          (d / "qa-seed-v221.txt").write_text("socks5://10.0.2.2:18080#QA-SEED-V221\n", encoding="utf-8")
+          (d / "qa-seed-v221.txt").write_text("socks5://10.0.2.2:18079#QA-SEED-V221\n", encoding="utf-8")
           npvo = '\ufeff{"format":"NPVO1","v2rayConfigs":["socks5://10.0.2.2:18080#QA-NPVO1-OK","npvs1:syntheticLockedBlob"]}'
           (d / "qa-open-mixed.npvs").write_bytes(npvo.encode("utf-8"))
-          bundle = "socks5://10.0.2.2:18080#QA-NPVT1-SOCKS\nvless://11111111-2222-3333-4444-555555555555@qa-vless.example.com:443?security=tls&sni=qa-vless.example.com#QA-NPVT1-VLESS"
+          bundle = "socks5://10.0.2.2:18082#QA-NPVT1-SOCKS\nvless://11111111-2222-3333-4444-555555555555@qa-vless.example.com:443?security=tls&sni=qa-vless.example.com#QA-NPVT1-VLESS"
           (d / "qa-npvt1.txt").write_text("NPVT1:" + base64.b64encode(bundle.encode()).decode(), encoding="utf-8")
           (d / "qa-locked.npv4").write_bytes(bytes([0x00,0x01,0x02,0xFF,0xFE,0x10,0x00,0x4E,0x50,0x56,0x34]))
           PY
@@ -636,8 +636,10 @@ jobs:
 
           # --- STEP E2: Attempt real Android system Clipboard import via Search field copy ---
           echo "=== STEP E2: REAL CLIPBOARD IMPORT TEST ==="
-          CLIP_URI="NPVT1:c29ja3M1Oi8vMTAuMC4yLjI6MTgwODAjUUEtQ0xJUC1OUFZU"
+          CLIP_URI="NPVT1:c29ja3M1Oi8vMTAuMC4yLjI6MTgwODMjUUEtQ0xJUC1OUFZU"
           if python3 /tmp/qa/ui.py tap-opt "Search"; then
+            sleep 0.6
+            python3 /tmp/qa/ui.py tap-opt "Search server"
             sleep 0.5
             adb shell input text "$CLIP_URI"
             sleep 0.5
