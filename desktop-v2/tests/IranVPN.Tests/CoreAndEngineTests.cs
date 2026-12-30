@@ -236,4 +236,96 @@ public sealed class CoreAndEngineTests
         using var ms = new MemoryStream(png);
         Assert.Equal(payload, QrCodeCodec.DecodeFromStream(ms));
     }
+
+    [Fact]
+    public void NpvOpenEnvelopes_And_XrayJson_ImportAllEntriesWithoutDropping()
+    {
+        const string u1 = "vless://11111111-2222-3333-4444-555555555555@one.example.com:443?security=tls&sni=one.example.com#Node1";
+        const string u2 = "trojan://synthetic-pass@two.example.com:443?sni=two.example.com#Node2";
+        var b64Bundle = Convert.ToBase64String(Encoding.UTF8.GetBytes(u1 + "\n" + u2));
+
+        // Previously shadowed by OrdinalIgnoreCase npvt1: rejection!
+        var rNpvt1 = ConfigParser.ParseBatch("NPVT1:" + b64Bundle, []);
+        Assert.Equal(2, rNpvt1.Imported);
+        Assert.Equal(0, rNpvt1.Incompatible);
+
+        var rNpvo1 = ConfigParser.ParseBatch("NPVO1:" + b64Bundle, []);
+        Assert.Equal(2, rNpvo1.Imported);
+
+        var rSub1 = ConfigParser.ParseBatch("NPVTSUB1:" + b64Bundle, []);
+        Assert.Equal(2, rSub1.Imported);
+
+        var rPlain = ConfigParser.ParseBatch("NPVT1\n" + u1 + "\n" + u2, []);
+        Assert.Equal(2, rPlain.Imported);
+
+        // Open NPVO1 JSON saved with .npvs extension + UTF-8 BOM + mixed locked npvs1: string
+        var bomJson = "\uFEFF" + """{"format":"NPVO1","v2rayConfigs":[""" + $"\"{u1}\",\"npvs1:lockedSyntheticBlob\"" + "]}";
+        var rMixed = ConfigParser.ParseFileBytes(Encoding.UTF8.GetBytes(bomJson), "exported.npvs", []);
+        Assert.Equal(1, rMixed.Imported);
+        Assert.Equal(1, rMixed.Incompatible);
+
+        // Xray JSON with settings.vnext + streamSettings.realitySettings
+        const string xrayJson = """
+        {
+          "outbounds": [
+            {
+              "tag": "Xray-REALITY",
+              "protocol": "vless",
+              "settings": {
+                "vnext": [{"address": "xray.example.com", "port": 443, "users": [{"id": "11111111-2222-3333-4444-555555555555", "flow": "xtls-rprx-vision"}]}]
+              },
+              "streamSettings": {
+                "network": "grpc",
+                "security": "reality",
+                "realitySettings": {"serverName": "cdn.example.com", "fingerprint": "chrome", "publicKey": "pbkSynthetic123", "shortId": "a1b2"},
+                "grpcSettings": {"serviceName": "svc"}
+              }
+            }
+          ]
+        }
+        """;
+        var rXray = ConfigParser.ParseBatch(xrayJson, []);
+        Assert.Equal(1, rXray.Imported);
+        var xp = rXray.Items[0].Profile!;
+        Assert.Equal("xray.example.com", xp.Server);
+        Assert.Equal("xtls-rprx-vision", xp.Flow);
+        Assert.Equal("grpc", xp.Transport);
+        Assert.Equal("cdn.example.com", xp.Sni);
+        Assert.Equal("pbkSynthetic123", xp.PublicKey);
+        Assert.Equal("a1b2", xp.ShortId);
+        Assert.Equal("chrome", xp.Fingerprint);
+        Assert.Equal("svc", xp.Path);
+
+        // URI remark ending in .npvt must NOT be falsely flagged as encrypted file
+        var rRemark = ConfigParser.ParseBatch(u1 + ".npvt", []);
+        Assert.Equal(1, rRemark.Imported);
+        Assert.Equal(0, rRemark.Incompatible);
+    }
+
+    [Fact]
+    public void NpvEncryptedAndBinaryContainers_AreRejectedHonestly()
+    {
+        byte[] binary = [0x00, 0x01, 0x02, 0xFF, 0xFE, 0x10, 0x00];
+        var rBin = ConfigParser.ParseFileBytes(binary, "locked.npv4", []);
+        Assert.Equal(0, rBin.Imported);
+        Assert.Equal(1, rBin.Incompatible);
+        Assert.Contains("encryption", rBin.Items[0].Reason, StringComparison.OrdinalIgnoreCase);
+
+        var rBinTxt = ConfigParser.ParseFileBytes(binary, "sample.npvt", []);
+        Assert.Equal(0, rBinTxt.Imported);
+        Assert.Equal(1, rBinTxt.Incompatible);
+
+        foreach (var bad in new[]
+        {
+            "npvs1:eyJ2Ijo1LCJlbmNyeXB0ZWQiOnRydWV9",
+            "npvt1:opaqueEncryptedBlob",
+            """{"AppKey":"synthetic","Data":"encrypted"}""",
+            "locked.npvs"
+        })
+        {
+            var r = ConfigParser.ParseBatch(bad, []);
+            Assert.Equal(0, r.Imported);
+            Assert.Equal(1, r.Incompatible);
+        }
+    }
 }

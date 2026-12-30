@@ -259,4 +259,77 @@ class ConfigParserTest {
         assertTrue(json.contains("\"hijack-dns\""))
         assertTrue(json.contains("\"clash_api\""))
     }
+
+    @Test
+    fun `imports open NPVO1 NPVT1 NPVTSUB1 envelopes and mixed open plus locked JSON`() {
+        val u1 = "vless://11111111-2222-3333-4444-555555555555@one.example.com:443?security=tls&sni=one.example.com#Node1"
+        val u2 = "trojan://synthetic-pass@two.example.com:443?sni=two.example.com#Node2"
+        val b64 = Base64.getEncoder().encodeToString("$u1\n$u2".toByteArray(Charsets.UTF_8))
+
+        val rNpvt1 = ConfigParser.parseBatch("NPVT1:$b64")
+        assertEquals(2, rNpvt1.imported.size)
+        assertEquals(0, rNpvt1.incompatible.size)
+
+        val rNpvo1 = ConfigParser.parseBatch("NPVO1:$b64")
+        assertEquals(2, rNpvo1.imported.size)
+
+        val rSub1 = ConfigParser.parseBatch("NPVTSUB1:$b64")
+        assertEquals(2, rSub1.imported.size)
+
+        val bomJson = "\uFEFF" + """{"format":"NPVO1","v2rayConfigs":["$u1","npvs1:lockedSyntheticBlob"]}"""
+        val rMixed = ConfigParser.parseFileBytes(bomJson.toByteArray(Charsets.UTF_8), "exported.npvs")
+        assertEquals(1, rMixed.imported.size)
+        assertEquals(1, rMixed.incompatible.size)
+
+        // URI remark ending in .npvt must NOT be falsely rejected
+        val rRemark = ConfigParser.parseBatch("$u1.npvt")
+        assertEquals(1, rRemark.imported.size)
+        assertEquals(0, rRemark.incompatible.size)
+    }
+
+    @Test
+    fun `imports Xray JSON with streamSettings and rejects binary npv4 honestly`() {
+        val xrayJson = """
+            {
+              "outbounds": [
+                {
+                  "tag": "Xray-REALITY",
+                  "protocol": "vless",
+                  "settings": {
+                    "vnext": [{"address": "xray.example.com", "port": 443, "users": [{"id": "11111111-2222-3333-4444-555555555555", "flow": "xtls-rprx-vision"}]}]
+                  },
+                  "streamSettings": {
+                    "network": "grpc",
+                    "security": "reality",
+                    "realitySettings": {"serverName": "cdn.example.com", "fingerprint": "firefox", "publicKey": "pbkSynthetic123", "shortId": "a1b2"},
+                    "grpcSettings": {"serviceName": "svc"}
+                  }
+                }
+              ]
+            }
+        """.trimIndent()
+        val rXray = ConfigParser.parseBatch(xrayJson)
+        assertEquals(1, rXray.imported.size)
+        val p = rXray.imported.single()
+        val c = p.config as VlessConfig
+        assertEquals("xray.example.com", p.server)
+        assertEquals("xtls-rprx-vision", c.flow)
+        assertEquals(TransportType.GRPC, c.transport)
+        assertEquals(SecurityType.REALITY, c.security)
+        assertEquals("cdn.example.com", c.sni)
+        assertEquals(TlsFingerprint.FIREFOX, c.fingerprint)
+        assertEquals("pbkSynthetic123", c.realityPublicKey)
+        assertEquals("a1b2", c.realityShortId)
+        assertEquals("svc", c.serviceName)
+
+        val binary = byteArrayOf(0x00, 0x01, 0x02, 0xFF.toByte(), 0xFE.toByte(), 0x10, 0x00)
+        val rBin = ConfigParser.parseFileBytes(binary, "locked.npv4")
+        assertEquals(0, rBin.imported.size)
+        assertEquals(1, rBin.incompatible.size)
+        assertTrue(rBin.incompatible.first().reasonEn.contains("encryption", ignoreCase = true))
+
+        val rBinNpvt = ConfigParser.parseFileBytes(binary, "locked.npvt")
+        assertEquals(0, rBinNpvt.imported.size)
+        assertEquals(1, rBinNpvt.incompatible.size)
+    }
 }

@@ -34,7 +34,7 @@ public static class ConfigParser
     public static BatchImportReport ParseBatch(string rawInput, IReadOnlyList<VpnProfile> existing)
     {
         var items = new List<ImportItem>();
-        var text = (rawInput ?? "").Trim();
+        var text = (rawInput ?? "").TrimStart('\uFEFF').Trim();
         if (string.IsNullOrEmpty(text))
             return new BatchImportReport(items, 0, 0, 0, 0, 0);
 
@@ -54,6 +54,13 @@ public static class ConfigParser
             items.Add(item);
         }
 
+        // 0. Plaintext NPVT1 / NPVTSUB1 header block (with or without colon)
+        if (TryParseNpvEnvelope(text, existing, out var npvItems))
+        {
+            foreach (var it in npvItems) AddItem(it);
+            return Summarize(items);
+        }
+
         // 1. Check whole-document WireGuard .conf
         if (text.Contains("[Interface]", StringComparison.OrdinalIgnoreCase) &&
             text.Contains("[Peer]", StringComparison.OrdinalIgnoreCase))
@@ -69,7 +76,7 @@ public static class ConfigParser
             return Summarize(items);
         }
 
-        // 3. Check whole-document JSON (Iran VPN profile, sing-box, Xray, NPVO1/NPVT1)
+        // 3. Check whole-document JSON (Iran VPN profile, sing-box, Xray, NPVO1 open envelope)
         if ((text.StartsWith('{') && text.EndsWith('}')) || (text.StartsWith('[') && text.EndsWith(']')))
         {
             foreach (var it in ParseJsonDocument(text))
@@ -81,13 +88,14 @@ public static class ConfigParser
         var lines = SplitLines(text);
         if (lines.Count == 1 && !lines[0].Contains("://") && !lines[0].StartsWith("t.me/", StringComparison.OrdinalIgnoreCase)
             && !lines[0].StartsWith("npvs1:", StringComparison.OrdinalIgnoreCase)
-            && !lines[0].StartsWith("npvt1:", StringComparison.OrdinalIgnoreCase)
+            && !lines[0].StartsWith("NPVS", StringComparison.Ordinal)
             && !lines[0].EndsWith(".npvs", StringComparison.OrdinalIgnoreCase)
             && !lines[0].EndsWith(".npvt", StringComparison.OrdinalIgnoreCase)
-            && !lines[0].StartsWith("NPV", StringComparison.OrdinalIgnoreCase))
+            && !lines[0].EndsWith(".npv4", StringComparison.OrdinalIgnoreCase)
+            && !lines[0].EndsWith(".inpv", StringComparison.OrdinalIgnoreCase))
         {
             var decoded = TryDecodeBase64Utf8(lines[0]);
-            if (!string.IsNullOrWhiteSpace(decoded) && (decoded.Contains("://") || decoded.StartsWith('{')))
+            if (!string.IsNullOrWhiteSpace(decoded) && (decoded.Contains("://") || decoded.TrimStart().StartsWith('{') || decoded.TrimStart().StartsWith('[')))
                 return ParseBatch(decoded, existing);
         }
 
@@ -95,10 +103,131 @@ public static class ConfigParser
         {
             var trimmed = line.Trim();
             if (string.IsNullOrEmpty(trimmed) || trimmed.StartsWith('#')) continue;
+            if (TryParseNpvEnvelope(trimmed, [], out var envItems))
+            {
+                foreach (var it in envItems) AddItem(it);
+                continue;
+            }
             AddItem(ParseSingleLine(trimmed));
         }
 
         return Summarize(items);
+    }
+
+    public static BatchImportReport ParseFileBytes(byte[] bytes, string? fileName, IReadOnlyList<VpnProfile> existing)
+    {
+        const int MaxFileBytes = 5 * 1024 * 1024;
+        var ext = Path.GetExtension(fileName ?? "").ToLowerInvariant();
+        var isNpvExt = ext is ".npvt" or ".npvs" or ".npv4" or ".inpv";
+
+        if (bytes == null || bytes.Length == 0)
+            return Summarize([new(fileName ?? "file", "INVALID", Reason: "Selected file is empty.")]);
+        if (bytes.Length > MaxFileBytes)
+            return Summarize([new(fileName ?? "file", "INVALID", Reason: "File exceeds 5 MiB import limit.")]);
+
+        // Sniff content first: even a .npvs/.npvt file may contain open UTF-8 JSON/NPVO1/URIs.
+        if (IsBinaryPayload(bytes))
+        {
+            var msg = isNpvExt
+                ? $"Encrypted/binary NPV Tunnel file ({ext}) cannot be imported without bypassing proprietary encryption. Export an unprotected V2Ray/Xray link (vless://, vmess://, trojan://, ss://, ssh://), Xray/sing-box JSON, or open NPVO1/NPVT1 config from the owner app."
+                : "Binary file is not a supported UTF-8 text/JSON VPN configuration.";
+            return Summarize([new(fileName ?? "file", isNpvExt ? "INCOMPATIBLE" : "INVALID", Reason: msg)]);
+        }
+
+        var text = new UTF8Encoding(false, true).GetString(bytes).TrimStart('\uFEFF');
+        return ParseBatch(text, existing);
+    }
+
+    private static bool IsBinaryPayload(byte[] bytes)
+    {
+        var checkLen = Math.Min(bytes.Length, 4096);
+        var ctrl = 0;
+        for (var i = 0; i < checkLen; i++)
+        {
+            var b = bytes[i];
+            if (b == 0) return true;
+            if (b < 0x09 || (b >= 0x0E && b <= 0x1F)) ctrl++;
+        }
+        if (checkLen > 0 && (double)ctrl / checkLen > 0.05) return true;
+        try
+        {
+            _ = new UTF8Encoding(false, true).GetString(bytes);
+            return false;
+        }
+        catch { return true; }
+    }
+
+    private static bool TryParseNpvEnvelope(string input, IReadOnlyList<VpnProfile> existing, out List<ImportItem> results)
+    {
+        results = [];
+        var trimmed = input.Trim();
+        var snippet = trimmed.Length > 64 ? trimmed[..64] + "..." : trimmed;
+
+        string? payload = null;
+        if (trimmed.StartsWith("NPVO1:", StringComparison.OrdinalIgnoreCase))
+            payload = trimmed[6..].Trim();
+        else if (trimmed.StartsWith("NPVT1:", StringComparison.OrdinalIgnoreCase))
+            payload = trimmed[6..].Trim();
+        else if (trimmed.StartsWith("NPVTSUB1:", StringComparison.OrdinalIgnoreCase))
+            payload = trimmed[9..].Trim();
+        else if (trimmed.StartsWith("NPVT1 ", StringComparison.OrdinalIgnoreCase) || trimmed.StartsWith("NPVT1\n", StringComparison.OrdinalIgnoreCase) || trimmed.StartsWith("NPVT1\r", StringComparison.OrdinalIgnoreCase))
+            payload = trimmed[5..].Trim();
+        else if (trimmed.StartsWith("NPVTSUB1 ", StringComparison.OrdinalIgnoreCase) || trimmed.StartsWith("NPVTSUB1\n", StringComparison.OrdinalIgnoreCase) || trimmed.StartsWith("NPVTSUB1\r", StringComparison.OrdinalIgnoreCase))
+            payload = trimmed[8..].Trim();
+        else
+            return false;
+
+        if (string.IsNullOrWhiteSpace(payload))
+        {
+            results.Add(new(snippet, "INCOMPATIBLE", Reason: "Empty NPV envelope payload."));
+            return true;
+        }
+
+        // Plaintext JSON or URI list directly after header
+        if (payload.StartsWith('{') || payload.StartsWith('['))
+        {
+            results.AddRange(ParseJsonDocument(payload));
+            return true;
+        }
+        if (payload.Contains("://"))
+        {
+            var extracted = ExtractSupportedUris(payload);
+            if (extracted.Count > 0)
+            {
+                foreach (var u in extracted) results.Add(ParseSingleLine(u));
+                return true;
+            }
+        }
+
+        // Base64-encoded open JSON or multi-line URI bundle
+        var decoded = TryDecodeBase64Utf8(payload);
+        if (!string.IsNullOrWhiteSpace(decoded))
+        {
+            var dTrim = decoded.TrimStart('\uFEFF').Trim();
+            if (dTrim.StartsWith('{') || dTrim.StartsWith('['))
+            {
+                results.AddRange(ParseJsonDocument(dTrim));
+                return true;
+            }
+            if (dTrim.Contains("://"))
+            {
+                var nested = ParseBatch(dTrim, existing);
+                results.AddRange(nested.Items);
+                return true;
+            }
+        }
+
+        results.Add(new(snippet, "INCOMPATIBLE", Reason: "Encrypted/proprietary or unsupported NPV Tunnel payload (.npvt/.npvs/npvs1:/npvt1:). Export an unprotected link (vless://, vmess://, trojan://, ss://, ssh://) or Xray/sing-box JSON from the owner app."));
+        return true;
+    }
+
+    private static List<string> ExtractSupportedUris(string text)
+    {
+        var matches = Regex.Matches(
+            text,
+            @"(?:vless|vmess|trojan|ss|ssr|hysteria2|hy2|hysteria|tuic|wireguard|wg|ssh|socks5|socks4a|socks4|socks|https?|tg)://[^\s""'<>]+",
+            RegexOptions.IgnoreCase);
+        return matches.Select(m => m.Value).ToList();
     }
 
     private static BatchImportReport Summarize(List<ImportItem> items) => new(
@@ -132,21 +261,16 @@ public static class ConfigParser
         var snippet = line.Length > 64 ? line[..64] + "..." : line;
 
         if (line.StartsWith("npvs1:", StringComparison.OrdinalIgnoreCase)
-            || line.StartsWith("npvt1:", StringComparison.OrdinalIgnoreCase)
             || line.StartsWith("NPVS", StringComparison.Ordinal)
-            || line.EndsWith(".npvs", StringComparison.OrdinalIgnoreCase)
-            || line.EndsWith(".npvt", StringComparison.OrdinalIgnoreCase))
-            return new(snippet, "INCOMPATIBLE", Reason: "Encrypted/proprietary NPV Tunnel format (.npvt/.npvs/npvs1:/npvt1:) has no public specification and cannot be imported without bypassing encryption.");
-
-        if (line.StartsWith("NPVO1:", StringComparison.OrdinalIgnoreCase) || line.StartsWith("NPVT1:", StringComparison.OrdinalIgnoreCase))
-        {
-            var b64 = line[6..].Trim();
-            var decoded = TryDecodeBase64Utf8(b64);
-            if (string.IsNullOrWhiteSpace(decoded))
-                return new(snippet, "INCOMPATIBLE", Reason: "Could not decode NPV payload (may be encrypted/proprietary .npvt/.npvs container).");
-            var res = ParseJsonDocument(decoded).FirstOrDefault();
-            return res ?? new(snippet, "INCOMPATIBLE", Reason: "Unsupported or encrypted NPV payload structure.");
-        }
+            || line.StartsWith("npv4://", StringComparison.OrdinalIgnoreCase)
+            || line.StartsWith("inpv://", StringComparison.OrdinalIgnoreCase)
+            || line.StartsWith("npvt://", StringComparison.OrdinalIgnoreCase)
+            || line.StartsWith("npvs://", StringComparison.OrdinalIgnoreCase)
+            || (!line.Contains("://") && (line.EndsWith(".npvs", StringComparison.OrdinalIgnoreCase)
+                || line.EndsWith(".npvt", StringComparison.OrdinalIgnoreCase)
+                || line.EndsWith(".npv4", StringComparison.OrdinalIgnoreCase)
+                || line.EndsWith(".inpv", StringComparison.OrdinalIgnoreCase))))
+            return new(snippet, "INCOMPATIBLE", Reason: "Encrypted/proprietary NPV Tunnel format (.npvt/.npvs/.npv4/.inpv/npvs1:) has no public unprotected specification and cannot be imported without bypassing encryption.");
 
         if (line.StartsWith("https://t.me/", StringComparison.OrdinalIgnoreCase) ||
             line.StartsWith("http://t.me/", StringComparison.OrdinalIgnoreCase) ||
@@ -845,7 +969,47 @@ public static class ConfigParser
             var root = doc.RootElement;
             if (root.ValueKind == JsonValueKind.Object)
             {
-                // sing-box config with outbounds / endpoints
+                // Encrypted proprietary NPV container (e.g., AppKey + Data/Config)
+                if (root.TryGetProperty("AppKey", out _) || root.TryGetProperty("npvs", out _))
+                {
+                    list.Add(new("NPV Encrypted", "INCOMPATIBLE", Reason: "Encrypted/proprietary NPV Tunnel container has no public specification and cannot be imported without bypassing encryption."));
+                    return list;
+                }
+
+                // Open NPVO1 / NPVT1 JSON envelopes (even if saved with .npvs/.npvt extension)
+                var isNpvo = root.TryGetProperty("format", out var fmtEl)
+                    && fmtEl.ValueKind == JsonValueKind.String
+                    && string.Equals(fmtEl.GetString(), "NPVO1", StringComparison.OrdinalIgnoreCase);
+                foreach (var key in new[] { "configs", "v2rayConfigs", "xrayConfigs", "sshConfigs", "profiles" })
+                {
+                    if (!root.TryGetProperty(key, out var arr) || arr.ValueKind != JsonValueKind.Array) continue;
+                    var defaultType = key == "sshConfigs" ? "ssh" : "";
+                    foreach (var el in arr.EnumerateArray())
+                    {
+                        if (el.ValueKind == JsonValueKind.String)
+                        {
+                            var s = (el.GetString() ?? "").Trim();
+                            if (string.IsNullOrEmpty(s)) continue;
+                            if (TryParseNpvEnvelope(s, [], out var envItems))
+                                list.AddRange(envItems);
+                            else
+                                list.Add(ParseSingleLine(s));
+                        }
+                        else if (el.ValueKind == JsonValueKind.Object)
+                        {
+                            var item = ParseSingBoxNode(el, defaultType);
+                            if (item != null) list.Add(item);
+                        }
+                    }
+                }
+                if (list.Count > 0) return list;
+                if (isNpvo)
+                {
+                    list.Add(new("NPVO1", "INCOMPATIBLE", Reason: "NPVO1 JSON envelope did not contain any supported config entries."));
+                    return list;
+                }
+
+                // sing-box / Xray config with outbounds / endpoints / singular outbound
                 if (root.TryGetProperty("outbounds", out var obs) && obs.ValueKind == JsonValueKind.Array)
                 {
                     foreach (var ob in obs.EnumerateArray())
@@ -862,14 +1026,12 @@ public static class ConfigParser
                         if (item != null) list.Add(item);
                     }
                 }
-                if (list.Count > 0) return list;
-
-                // Encrypted proprietary NPV container (e.g., AppKey + Data/Config)
-                if (root.TryGetProperty("AppKey", out _) || (root.TryGetProperty("npvs", out _)))
+                if (root.TryGetProperty("outbound", out var singleOb) && singleOb.ValueKind == JsonValueKind.Object)
                 {
-                    list.Add(new("NPV Encrypted", "INCOMPATIBLE", Reason: "Encrypted/proprietary NPV Tunnel container has no public specification and cannot be imported without bypassing encryption."));
-                    return list;
+                    var item = ParseSingBoxNode(singleOb);
+                    if (item != null) list.Add(item);
                 }
+                if (list.Count > 0) return list;
 
                 // Direct Iran VPN JSON profile
                 if (root.TryGetProperty("protocol", out _) && root.TryGetProperty("server", out _))
@@ -886,8 +1048,20 @@ public static class ConfigParser
             {
                 foreach (var el in root.EnumerateArray())
                 {
-                    var it = ParseSingBoxNode(el);
-                    if (it != null) list.Add(it);
+                    if (el.ValueKind == JsonValueKind.String)
+                    {
+                        var s = (el.GetString() ?? "").Trim();
+                        if (string.IsNullOrEmpty(s)) continue;
+                        if (TryParseNpvEnvelope(s, [], out var envItems))
+                            list.AddRange(envItems);
+                        else
+                            list.Add(ParseSingleLine(s));
+                    }
+                    else
+                    {
+                        var it = ParseSingBoxNode(el);
+                        if (it != null) list.Add(it);
+                    }
                 }
             }
         }
@@ -901,17 +1075,65 @@ public static class ConfigParser
         return list;
     }
 
-    private static ImportItem? ParseSingBoxNode(JsonElement el)
+    private static ImportItem? ParseSingBoxNode(JsonElement el, string defaultType = "")
     {
         if (el.ValueKind != JsonValueKind.Object) return null;
-        string S(string k) => el.TryGetProperty(k, out var x) && x.ValueKind == JsonValueKind.String ? x.GetString() ?? "" : "";
-        int I(string k, int def) => el.TryGetProperty(k, out var x) && x.TryGetInt32(out var v) ? v : def;
-        var type = (S("type").Length > 0 ? S("type") : S("protocol")).ToLowerInvariant();
+        static string SOf(JsonElement obj, params string[] keys)
+        {
+            foreach (var k in keys)
+            {
+                if (obj.TryGetProperty(k, out var x) && x.ValueKind == JsonValueKind.String)
+                {
+                    var v = x.GetString() ?? "";
+                    if (v.Length > 0) return v;
+                }
+            }
+            return "";
+        }
+        static int IOf(JsonElement obj, int def, params string[] keys)
+        {
+            foreach (var k in keys)
+            {
+                if (!obj.TryGetProperty(k, out var x)) continue;
+                if (x.ValueKind == JsonValueKind.Number && x.TryGetInt32(out var v)) return v;
+                if (x.ValueKind == JsonValueKind.String && int.TryParse(x.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var sv)) return sv;
+            }
+            return def;
+        }
+        static bool BOf(JsonElement obj, string key) =>
+            obj.TryGetProperty(key, out var x) && x.ValueKind is JsonValueKind.True or JsonValueKind.False && x.GetBoolean();
+        static JsonElement? ObjOf(JsonElement obj, string key) =>
+            obj.TryGetProperty(key, out var x) && x.ValueKind == JsonValueKind.Object ? x : null;
+        static JsonElement? FirstArrObj(JsonElement obj, string key) =>
+            obj.TryGetProperty(key, out var x) && x.ValueKind == JsonValueKind.Array && x.GetArrayLength() > 0 && x[0].ValueKind == JsonValueKind.Object ? x[0] : null;
+
+        string S(string k) => SOf(el, k);
+        var type = SOf(el, "type", "protocol").ToLowerInvariant();
+        if (string.IsNullOrEmpty(type))
+        {
+            if (el.TryGetProperty("v", out _) && el.TryGetProperty("add", out _) && el.TryGetProperty("id", out _))
+                type = "vmess";
+            else
+                type = defaultType;
+        }
         if (type is "direct" or "block" or "dns" or "selector" or "urltest" or "freedom" or "blackhole" or "") return null;
 
-        var server = S("server");
-        var port = I("server_port", 443);
-        var tag = S("tag");
+        var settingsObj = ObjOf(el, "settings");
+        var vnextFirst = settingsObj.HasValue ? FirstArrObj(settingsObj.Value, "vnext") : null;
+        var vnextUser = vnextFirst.HasValue ? FirstArrObj(vnextFirst.Value, "users") : null;
+        var serverFirst = settingsObj.HasValue ? FirstArrObj(settingsObj.Value, "servers") : null;
+
+        var server = SOf(el, "server", "address", "add", "host");
+        if (string.IsNullOrEmpty(server) && vnextFirst.HasValue) server = SOf(vnextFirst.Value, "address", "server");
+        if (string.IsNullOrEmpty(server) && serverFirst.HasValue) server = SOf(serverFirst.Value, "address", "server");
+
+        var defPort = type == "ssh" ? 22 : (type == "shadowsocks" ? 8388 : (type == "socks" ? 1080 : (type == "http" ? 8080 : 443)));
+        var port = IOf(el, -1, "server_port", "port");
+        if (port <= 0 && vnextFirst.HasValue) port = IOf(vnextFirst.Value, -1, "port", "server_port");
+        if (port <= 0 && serverFirst.HasValue) port = IOf(serverFirst.Value, -1, "port", "server_port");
+        if (port <= 0) port = defPort;
+
+        var tag = SOf(el, "tag", "remarks", "ps", "name");
 
         var proto = type switch
         {
@@ -932,32 +1154,131 @@ public static class ConfigParser
         };
         if (string.IsNullOrEmpty(proto)) return null;
 
+        var uuid = SOf(el, "uuid", "id");
+        if (string.IsNullOrEmpty(uuid) && vnextUser.HasValue) uuid = SOf(vnextUser.Value, "id", "uuid");
+        var flow = S("flow");
+        if (string.IsNullOrEmpty(flow) && vnextUser.HasValue) flow = SOf(vnextUser.Value, "flow");
+        var password = S("password");
+        if (string.IsNullOrEmpty(password) && serverFirst.HasValue) password = SOf(serverFirst.Value, "password");
+        var method = S("method");
+        if (string.IsNullOrEmpty(method) && serverFirst.HasValue) method = SOf(serverFirst.Value, "method");
+        var username = SOf(el, "username", "user");
+
         var p = new VpnProfile
         {
             Protocol = proto,
             Name = string.IsNullOrEmpty(tag) ? $"{proto} {server}" : tag,
             Server = server,
             Port = port,
-            Uuid = S("uuid"),
-            Password = S("password"),
-            Username = S("username"),
-            Method = S("method"),
-            Flow = S("flow"),
+            Uuid = uuid,
+            Password = password,
+            Username = username,
+            Method = method,
+            Flow = flow,
             AuthStr = S("auth_str"),
             PrivateKey = S("private_key"),
             PublicKey = S("peer_public_key"),
             PresharedKey = S("pre_shared_key"),
+            Host = SOf(el, "host"),
+            Path = SOf(el, "path"),
+            Sni = SOf(el, "sni"),
             SourceFormat = "json"
         };
-        if (el.TryGetProperty("tls", out var tls) && tls.ValueKind == JsonValueKind.Object)
+
+        // sing-box TLS + transport
+        if (ObjOf(el, "tls") is { } tls)
         {
-            p.Tls = tls.TryGetProperty("enabled", out var en) && en.GetBoolean();
-            if (tls.TryGetProperty("server_name", out var sn)) p.Sni = sn.GetString() ?? "";
-            if (tls.TryGetProperty("insecure", out var ins)) p.AllowInsecure = ins.GetBoolean();
-            if (tls.TryGetProperty("reality", out var real) && real.ValueKind == JsonValueKind.Object)
+            p.Tls = BOf(tls, "enabled");
+            var sn = SOf(tls, "server_name", "serverName");
+            if (!string.IsNullOrEmpty(sn)) p.Sni = sn;
+            p.AllowInsecure = BOf(tls, "insecure");
+            if (ObjOf(tls, "utls") is { } utls)
             {
-                if (real.TryGetProperty("public_key", out var pbk)) p.PublicKey = pbk.GetString() ?? "";
-                if (real.TryGetProperty("short_id", out var sid)) p.ShortId = sid.GetString() ?? "";
+                var fp = SOf(utls, "fingerprint");
+                if (!string.IsNullOrEmpty(fp)) p.Fingerprint = fp;
+            }
+            if (ObjOf(tls, "reality") is { } real)
+            {
+                if (BOf(real, "enabled")) p.Tls = true;
+                var pbk = SOf(real, "public_key", "publicKey");
+                var sid = SOf(real, "short_id", "shortId");
+                if (!string.IsNullOrEmpty(pbk)) p.PublicKey = pbk;
+                if (!string.IsNullOrEmpty(sid)) p.ShortId = sid;
+            }
+        }
+        if (ObjOf(el, "transport") is { } tr)
+        {
+            var net = SOf(tr, "type");
+            if (!string.IsNullOrEmpty(net)) p.Transport = net.ToLowerInvariant();
+            var trPath = SOf(tr, "path", "service_name");
+            if (!string.IsNullOrEmpty(trPath)) p.Path = trPath;
+            if (ObjOf(tr, "headers") is { } hdrs)
+            {
+                var h = SOf(hdrs, "Host", "host");
+                if (!string.IsNullOrEmpty(h)) p.Host = h;
+            }
+            var trHost = SOf(tr, "host");
+            if (!string.IsNullOrEmpty(trHost)) p.Host = trHost;
+        }
+
+        // Xray streamSettings (TLS / REALITY / WS / gRPC / HTTPUpgrade / XHTTP)
+        if (ObjOf(el, "streamSettings") is { } ss)
+        {
+            var net = SOf(ss, "network");
+            if (!string.IsNullOrEmpty(net)) p.Transport = net.ToLowerInvariant();
+            var sec = SOf(ss, "security").ToLowerInvariant();
+            if (sec is "tls" or "reality") p.Tls = true;
+            if (ObjOf(ss, "tlsSettings") is { } ts)
+            {
+                p.Tls = true;
+                var sn = SOf(ts, "serverName", "server_name");
+                if (!string.IsNullOrEmpty(sn)) p.Sni = sn;
+                var fp = SOf(ts, "fingerprint");
+                if (!string.IsNullOrEmpty(fp)) p.Fingerprint = fp;
+                if (BOf(ts, "allowInsecure")) p.AllowInsecure = true;
+            }
+            if (ObjOf(ss, "realitySettings") is { } rs)
+            {
+                p.Tls = true;
+                var sn = SOf(rs, "serverName", "server_name");
+                if (!string.IsNullOrEmpty(sn)) p.Sni = sn;
+                var fp = SOf(rs, "fingerprint");
+                if (!string.IsNullOrEmpty(fp)) p.Fingerprint = fp;
+                var pbk = SOf(rs, "publicKey", "public_key");
+                var sid = SOf(rs, "shortId", "short_id");
+                var spx = SOf(rs, "spiderX", "spider_x");
+                if (!string.IsNullOrEmpty(pbk)) p.PublicKey = pbk;
+                if (!string.IsNullOrEmpty(sid)) p.ShortId = sid;
+                if (!string.IsNullOrEmpty(spx)) p.SpiderX = spx;
+            }
+            if (ObjOf(ss, "wsSettings") is { } ws)
+            {
+                var wp = SOf(ws, "path");
+                if (!string.IsNullOrEmpty(wp)) p.Path = wp;
+                if (ObjOf(ws, "headers") is { } wsHdrs)
+                {
+                    var wh = SOf(wsHdrs, "Host", "host");
+                    if (!string.IsNullOrEmpty(wh)) p.Host = wh;
+                }
+            }
+            if (ObjOf(ss, "grpcSettings") is { } gs)
+            {
+                var svc = SOf(gs, "serviceName", "service_name");
+                if (!string.IsNullOrEmpty(svc)) p.Path = svc;
+            }
+            if (ObjOf(ss, "httpupgradeSettings") is { } hu)
+            {
+                var hp = SOf(hu, "path");
+                var hh = SOf(hu, "host");
+                if (!string.IsNullOrEmpty(hp)) p.Path = hp;
+                if (!string.IsNullOrEmpty(hh)) p.Host = hh;
+            }
+            if (ObjOf(ss, "xhttpSettings") is { } xh)
+            {
+                var xp = SOf(xh, "path");
+                var xhHost = SOf(xh, "host");
+                if (!string.IsNullOrEmpty(xp)) p.Path = xp;
+                if (!string.IsNullOrEmpty(xhHost)) p.Host = xhHost;
             }
         }
         return Finalize(p, $"JSON:{type}");

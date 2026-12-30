@@ -314,6 +314,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         val batch = ConfigParser.parseBatch(rawText, profiles.value)
+        applyBatchImport(batch, sourceLabel)
+    }
+
+    fun importFileBytes(bytes: ByteArray, fileName: String?) {
+        val batch = ConfigParser.parseFileBytes(bytes, fileName, profiles.value)
+        applyBatchImport(batch, "file")
+    }
+
+    private fun applyBatchImport(batch: BatchImportResult, sourceLabel: String) {
         DiagnosticLogBuffer.info(
             "Import",
             "Parsed $sourceLabel: imported=${batch.imported.size}, incomplete=${batch.incomplete.size}, dup=${batch.duplicates.size}, sub=${batch.subscriptions.size}, invalid=${batch.invalid.size}, incompat=${batch.incompatible.size}"

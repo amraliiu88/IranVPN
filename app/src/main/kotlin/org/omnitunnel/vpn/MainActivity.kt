@@ -192,10 +192,35 @@ class MainActivity : ComponentActivity() {
                 ActivityResultContracts.OpenDocument()
             ) { uri ->
                 if (uri != null) {
-                    runCatching {
-                        contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
-                    }.getOrNull()?.let { content ->
-                        vm.importRawText(content, sourceLabel = "file")
+                    val fileName = runCatching {
+                        contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                            if (c.moveToFirst()) c.getString(0) else null
+                        }
+                    }.getOrNull() ?: uri.lastPathSegment
+                    val maxBytes = 5 * 1024 * 1024
+                    val bytesResult = runCatching {
+                        contentResolver.openInputStream(uri)?.use { stream ->
+                            val out = java.io.ByteArrayOutputStream()
+                            val buf = ByteArray(8192)
+                            var total = 0
+                            while (true) {
+                                val read = stream.read(buf)
+                                if (read <= 0) break
+                                total += read
+                                if (total > maxBytes + 1) break
+                                out.write(buf, 0, read)
+                            }
+                            out.toByteArray()
+                        } ?: throw java.io.IOException("Unable to open file stream")
+                    }
+                    bytesResult.onSuccess { bytes ->
+                        vm.importFileBytes(bytes, fileName)
+                    }.onFailure { err ->
+                        Toast.makeText(
+                            this@MainActivity,
+                            if (strings.isFa) "خطا در خواندن فایل: ${err.message ?: "نامشخص"}" else "Could not read file: ${err.message ?: "unknown"}",
+                            Toast.LENGTH_LONG
+                        ).show()
                     }
                 }
             }

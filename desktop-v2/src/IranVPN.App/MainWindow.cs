@@ -161,10 +161,20 @@ public sealed class MainWindow : Window
         {
             Dispatcher.UIThread.Post(async () =>
             {
-                var content = await File.ReadAllTextAsync(Program.InitialImportFile);
-                _activeTab = "configs";
-                BuildShell();
-                HandleBatchImport(content);
+                try
+                {
+                    var bytes = await File.ReadAllBytesAsync(Program.InitialImportFile);
+                    var report = ConfigParser.ParseFileBytes(bytes, Path.GetFileName(Program.InitialImportFile), _vault.Data.Profiles);
+                    _activeTab = "configs";
+                    BuildShell();
+                    ApplyBatchReport(report);
+                }
+                catch (Exception ex)
+                {
+                    _activeTab = "configs";
+                    BuildShell();
+                    ShowToast($"Could not read file: {ex.Message}", true);
+                }
             });
         }
     }
@@ -1168,9 +1178,19 @@ public sealed class MainWindow : Window
                     {
                         var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = S.ImportFile, AllowMultiple = false });
                         if (files.Count == 0) return;
-                        var content = await File.ReadAllTextAsync(files[0].Path.LocalPath);
-                        CloseModal(); // ALWAYS close BEFORE HandleBatchImport!
-                        HandleBatchImport(content);
+                        try
+                        {
+                            var localPath = files[0].TryGetLocalPath() ?? files[0].Path.LocalPath;
+                            var fileName = Path.GetFileName(localPath);
+                            var bytes = await File.ReadAllBytesAsync(localPath);
+                            var report = ConfigParser.ParseFileBytes(bytes, fileName, _vault.Data.Profiles);
+                            CloseModal(); // ALWAYS close BEFORE HandleBatchImport!
+                            ApplyBatchReport(report);
+                        }
+                        catch (Exception ex)
+                        {
+                            ShowToast($"Could not read file: {ex.Message}", true);
+                        }
                     }));
                     break;
                 case "SUBSCRIPTION":
@@ -1224,6 +1244,11 @@ public sealed class MainWindow : Window
     private int HandleBatchImport(string raw, string subId = "", SubscriptionMeta? meta = null)
     {
         var report = ConfigParser.ParseBatch(raw, _vault.Data.Profiles);
+        return ApplyBatchReport(report, subId, meta);
+    }
+
+    private int ApplyBatchReport(BatchImportReport report, string subId = "", SubscriptionMeta? meta = null)
+    {
         var added = 0;
         var incomplete = new Queue<ImportItem>();
         var subUrls = new List<string>();

@@ -90,8 +90,83 @@ object ConfigParser {
      * OpenVPN .ovpn, Telegram proxy links, NPVO1/NPVT1, subscription URL) and deduplicates
      * against [existingProfiles].
      */
+    fun parseFileBytes(
+        bytes: ByteArray,
+        fileName: String? = null,
+        existingProfiles: List<VpnProfile> = emptyList()
+    ): BatchImportResult {
+        val maxFileBytes = 5 * 1024 * 1024
+        val ext = fileName?.substringAfterLast('.', "")?.lowercase()?.let { if (fileName.contains('.')) ".$it" else "" }.orEmpty()
+        val isNpvExt = ext in setOf(".npvt", ".npvs", ".npv4", ".inpv")
+
+        if (bytes.isEmpty()) {
+            return BatchImportResult(
+                listOf(
+                    ImportItem(
+                        status = ImportStatus.INVALID,
+                        detectedFormat = fileName ?: "file",
+                        reasonEn = "Selected file is empty.",
+                        reasonFa = "فایل انتخاب‌شده خالی است."
+                    )
+                )
+            )
+        }
+        if (bytes.size > maxFileBytes) {
+            return BatchImportResult(
+                listOf(
+                    ImportItem(
+                        status = ImportStatus.INVALID,
+                        detectedFormat = fileName ?: "file",
+                        reasonEn = "File exceeds 5 MiB import limit.",
+                        reasonFa = "حجم فایل از سقف ۵ مگابایت بیشتر است."
+                    )
+                )
+            )
+        }
+        // Sniff content first: open UTF-8 JSON/NPVO1/URIs work even if saved with .npvs/.npvt extension.
+        val decodedText = decodeStrictUtf8IfText(bytes)
+        if (decodedText == null) {
+            return BatchImportResult(
+                listOf(
+                    ImportItem(
+                        status = if (isNpvExt) ImportStatus.INCOMPATIBLE else ImportStatus.INVALID,
+                        detectedFormat = if (isNpvExt) "NPV Encrypted ($ext)" else (fileName ?: "binary"),
+                        reasonEn = if (isNpvExt) {
+                            "Encrypted/binary NPV Tunnel file ($ext) cannot be imported without bypassing proprietary encryption. Export an unprotected link (vless://, vmess://, trojan://, ss://, ssh://), Xray/sing-box JSON, or open NPVO1/NPVT1 config from the owner app."
+                        } else {
+                            "Binary file is not a supported UTF-8 text/JSON VPN configuration."
+                        },
+                        reasonFa = if (isNpvExt) {
+                            "فایل رمزگذاری‌شده/باینری NPV Tunnel ($ext) بدون دور زدن رمزنگاری قابل ورود نیست. از داخل برنامه اصلی، لینک بدون رمز (vless://، vmess://، trojan://، ss://، ssh://)، JSON استاندارد Xray/sing-box یا خروجی باز NPVO1/NPVT1 دریافت کنید."
+                        } else {
+                            "فایل باینری است و قالب متنی/JSON پشتیبانی‌شده نیست."
+                        }
+                    )
+                )
+            )
+        }
+        return parseBatch(decodedText, existingProfiles)
+    }
+
+    private fun decodeStrictUtf8IfText(bytes: ByteArray): String? {
+        val checkLen = minOf(bytes.size, 4096)
+        var ctrl = 0
+        for (i in 0 until checkLen) {
+            val b = bytes[i].toInt() and 0xFF
+            if (b == 0) return null
+            if (b < 0x09 || b in 0x0E..0x1F) ctrl++
+        }
+        if (checkLen > 0 && ctrl.toDouble() / checkLen > 0.05) return null
+        return runCatching {
+            val decoder = Charsets.UTF_8.newDecoder()
+                .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+            decoder.decode(java.nio.ByteBuffer.wrap(bytes)).toString().trimStart('\uFEFF')
+        }.getOrNull()
+    }
+
     fun parseBatch(rawInput: String, existingProfiles: List<VpnProfile> = emptyList()): BatchImportResult {
-        val text = rawInput.trim()
+        val text = rawInput.trimStart('\uFEFF').trim()
         if (text.isEmpty()) {
             return BatchImportResult(
                 listOf(
@@ -108,14 +183,16 @@ object ConfigParser {
         val seen = existingProfiles.mapTo(mutableSetOf()) { fingerprint(it) }
         val results = mutableListOf<ImportItem>()
 
+        // 0. Open NPVO1 / NPVT1 / NPVTSUB1 envelope check BEFORE encrypted rejection
+        val npvEnvelope = tryParseNpvEnvelope(text)
+        if (npvEnvelope != null) {
+            npvEnvelope.forEach { results += finalizeOrPass(it, seen) }
+            return BatchImportResult(results)
+        }
+
         // 1. Encrypted proprietary NPV container detection (never falsely claim decryption!)
         if (isEncryptedNpvsContainer(text)) {
-            results += ImportItem(
-                status = ImportStatus.INCOMPATIBLE,
-                detectedFormat = "NPV Encrypted (.npvt/.npvs)",
-                reasonEn = "Encrypted proprietary NPV Tunnel container (.npvt/.npvs/npvs1:/npvt1:) has no public specification and requires its authorized app/key. It cannot be imported without bypassing encryption.",
-                reasonFa = "فایل رمزگذاری‌شده اختصاصی NPV Tunnel (.npvt/.npvs/npvs1:/npvt1:) مشخصات عمومی ندارد و بدون دور زدن رمزنگاری قابل ورود نیست."
-            )
+            results += encryptedNpvItem()
             return BatchImportResult(results)
         }
 
@@ -141,19 +218,17 @@ object ConfigParser {
         }
 
         // 5. Try decoding whole Base64 subscription/profile blob if it has no URI scheme
-        val candidateText = if (!text.contains("://") && !text.startsWith("npvt", true) && looksLikeBase64(text)) {
+        val candidateText = if (!text.contains("://") && !text.startsWith("npvt", true) && !text.startsWith("npvs", true) && looksLikeBase64(text)) {
             decodeBase64Flexible(text) ?: text
         } else {
             text
         }
 
-        // 6. Plaintext NPVT1 header check
-        if (candidateText.startsWith("NPVT1", ignoreCase = true) || candidateText.startsWith("NPVTSUB1", ignoreCase = true)) {
-            val extracted = extractUrisFromText(candidateText)
-            if (extracted.isNotEmpty()) {
-                extracted.forEach { uri -> results += finalizeOrPass(parseSingleEntry(uri), seen) }
-                return BatchImportResult(results)
-            }
+        // 6. Plaintext NPV envelope after whole-blob Base64 decode
+        val nestedNpv = tryParseNpvEnvelope(candidateText)
+        if (nestedNpv != null) {
+            nestedNpv.forEach { results += finalizeOrPass(it, seen) }
+            return BatchImportResult(results)
         }
 
         // 7. Process line by line (handles multi-line batch, comments, subscriptions, mixed protocols)
@@ -174,9 +249,14 @@ object ConfigParser {
         }
 
         for (line in lines) {
-            if (looksLikeBase64(line) && !line.contains("://")) {
+            val lineNpv = tryParseNpvEnvelope(line)
+            if (lineNpv != null) {
+                lineNpv.forEach { results += finalizeOrPass(it, seen) }
+                continue
+            }
+            if (looksLikeBase64(line) && !line.contains("://") && !line.startsWith("npvs", true)) {
                 val decoded = decodeBase64Flexible(line)
-                if (decoded != null && (decoded.contains("://") || decoded.trimStart().startsWith("{"))) {
+                if (decoded != null && (decoded.contains("://") || decoded.trimStart().startsWith("{") || decoded.trimStart().startsWith("["))) {
                     val nested = parseBatch(decoded, emptyList()).items
                     nested.forEach { results += finalizeOrPass(it, seen) }
                     continue
@@ -187,6 +267,50 @@ object ConfigParser {
         }
 
         return BatchImportResult(results)
+    }
+
+    private fun encryptedNpvItem(extLabel: String = ".npvt/.npvs/.npv4/.inpv/npvs1:"): ImportItem = ImportItem(
+        status = ImportStatus.INCOMPATIBLE,
+        detectedFormat = "NPV Encrypted ($extLabel)",
+        reasonEn = "Encrypted proprietary NPV Tunnel container ($extLabel) has no public specification and requires its authorized app/key. Export an unprotected link (vless://, vmess://, trojan://, ss://, ssh://) or Xray/sing-box JSON from the owner app.",
+        reasonFa = "فایل یا رشته رمزگذاری‌شده اختصاصی NPV Tunnel ($extLabel) بدون دور زدن رمزنگاری قابل ورود نیست. از داخل برنامه اصلی لینک بدون رمز (vless://، vmess://، trojan://، ss://، ssh://) یا JSON استاندارد Xray/sing-box خروجی بگیرید."
+    )
+
+    private fun tryParseNpvEnvelope(input: String): List<ImportItem>? {
+        val trimmed = input.trimStart('\uFEFF').trim()
+        val payload = when {
+            trimmed.startsWith("NPVO1:", ignoreCase = true) -> trimmed.substring(6).trim()
+            trimmed.startsWith("NPVT1:", ignoreCase = true) -> trimmed.substring(6).trim()
+            trimmed.startsWith("NPVTSUB1:", ignoreCase = true) -> trimmed.substring(9).trim()
+            trimmed.startsWith("NPVT1 ", ignoreCase = true) || trimmed.startsWith("NPVT1\n", ignoreCase = true) || trimmed.startsWith("NPVT1\r", ignoreCase = true) -> trimmed.substring(5).trim()
+            trimmed.startsWith("NPVTSUB1 ", ignoreCase = true) || trimmed.startsWith("NPVTSUB1\n", ignoreCase = true) || trimmed.startsWith("NPVTSUB1\r", ignoreCase = true) -> trimmed.substring(8).trim()
+            else -> return null
+        }
+
+        if (payload.isEmpty()) {
+            return listOf(encryptedNpvItem("empty NPV envelope"))
+        }
+        if (payload.startsWith("{") || payload.startsWith("[")) {
+            val items = parseJsonConfig(payload)
+            if (items.isNotEmpty()) return items
+        }
+        if (payload.contains("://")) {
+            val extracted = extractUrisFromText(payload)
+            if (extracted.isNotEmpty()) {
+                return extracted.map { parseSingleEntry(it) }
+            }
+        }
+        val decoded = decodeBase64Flexible(payload)?.trimStart('\uFEFF')?.trim()
+        if (!decoded.isNullOrEmpty()) {
+            if (decoded.startsWith("{") || decoded.startsWith("[")) {
+                val items = parseJsonConfig(decoded)
+                if (items.isNotEmpty()) return items
+            }
+            if (decoded.contains("://")) {
+                return parseBatch(decoded, emptyList()).items
+            }
+        }
+        return listOf(encryptedNpvItem("NPVT1/NPVO1"))
     }
 
     private fun finalizeOrPass(item: ImportItem, seen: MutableSet<String>): ImportItem {
@@ -241,7 +365,11 @@ object ConfigParser {
     }
 
     private fun parseSingleEntry(raw: String): ImportItem {
-        val lower = raw.lowercase()
+        val trimmed = raw.trim()
+        if (isEncryptedNpvsContainer(trimmed)) {
+            return encryptedNpvItem()
+        }
+        val lower = trimmed.lowercase()
         val profileResult = runCatching {
             when {
                 lower.startsWith("vless://") -> parseVlessUri(raw) to "vless://"
@@ -1017,126 +1145,224 @@ object ConfigParser {
         val root = runCatching { json.parseToJsonElement(text) }.getOrNull() ?: return emptyList()
         val items = mutableListOf<ImportItem>()
         if (root is JsonObject) {
-            // NPVO1 open JSON envelope
-            if (root.str("format").equals("NPVO1", true) || root.containsKey("configs") || root.containsKey("v2rayConfigs")) {
-                val arr = root["configs"] ?: root["v2rayConfigs"]
-                if (arr is JsonArray) {
-                    for (el in arr) {
-                        if (el is JsonPrimitive && el.isString) {
-                            items += parseSingleEntry(el.content)
-                        } else if (el is JsonObject) {
-                            parseOutboundObject(el, "NPVO1 JSON")?.let { items += it }
-                        }
+            // Encrypted proprietary NPV container (AppKey / npvs)
+            if (root.containsKey("AppKey") || root.containsKey("npvs")) {
+                return listOf(encryptedNpvItem("AppKey/npvs JSON"))
+            }
+
+            // Open NPVO1 / NPVT1 JSON envelope (even if saved with .npvs/.npvt extension)
+            val isNpvo = root.str("format").equals("NPVO1", true)
+            for (key in listOf("configs", "v2rayConfigs", "xrayConfigs", "sshConfigs", "profiles")) {
+                val arr = root[key] as? JsonArray ?: continue
+                val defaultType = if (key == "sshConfigs") "ssh" else ""
+                for (el in arr) {
+                    if (el is JsonPrimitive && el.isString) {
+                        val s = el.content.trim()
+                        if (s.isEmpty()) continue
+                        val nested = tryParseNpvEnvelope(s)
+                        if (nested != null) items += nested else items += parseSingleEntry(s)
+                    } else if (el is JsonObject) {
+                        parseOutboundObject(el, "NPVO1 JSON", defaultType)?.let { items += it }
                     }
-                    if (items.isNotEmpty()) return items
                 }
             }
-            // sing-box / Xray JSON outbounds array
+            if (items.isNotEmpty()) return items
+            if (isNpvo) {
+                return listOf(encryptedNpvItem("empty NPVO1 JSON"))
+            }
+
+            // sing-box / Xray JSON outbounds / endpoints / singular outbound
             val outbounds = root["outbounds"] as? JsonArray
             if (outbounds != null) {
                 for (el in outbounds) {
                     val obj = el as? JsonObject ?: continue
                     parseOutboundObject(obj, "sing-box/Xray JSON")?.let { items += it }
                 }
-                return items
             }
+            val endpoints = root["endpoints"] as? JsonArray
+            if (endpoints != null) {
+                for (el in endpoints) {
+                    val obj = el as? JsonObject ?: continue
+                    parseOutboundObject(obj, "sing-box/Xray JSON")?.let { items += it }
+                }
+            }
+            val singleOutbound = root["outbound"] as? JsonObject
+            if (singleOutbound != null) {
+                parseOutboundObject(singleOutbound, "Xray JSON outbound")?.let { items += it }
+            }
+            if (items.isNotEmpty()) return items
+
             // Single outbound object
             parseOutboundObject(root, "JSON outbound")?.let { items += it }
         } else if (root is JsonArray) {
             for (el in root) {
-                val obj = el as? JsonObject ?: continue
-                parseOutboundObject(obj, "JSON array")?.let { items += it }
+                if (el is JsonPrimitive && el.isString) {
+                    val s = el.content.trim()
+                    if (s.isEmpty()) continue
+                    val nested = tryParseNpvEnvelope(s)
+                    if (nested != null) items += nested else items += parseSingleEntry(s)
+                } else if (el is JsonObject) {
+                    parseOutboundObject(el, "JSON array")?.let { items += it }
+                }
             }
         }
         return items
     }
 
-    private fun parseOutboundObject(obj: JsonObject, fmt: String): ImportItem? {
-        val type = obj.str("type").ifBlank { obj.str("protocol") }.lowercase()
-        if (type in setOf("direct", "block", "dns", "freedom", "blackhole", "selector", "urltest")) return null
+    private fun parseOutboundObject(obj: JsonObject, fmt: String, defaultType: String = ""): ImportItem? {
+        val rawType = obj.str("type").ifBlank { obj.str("protocol") }.lowercase()
+        val type = when {
+            rawType.isNotBlank() -> rawType
+            obj.containsKey("v") && obj.containsKey("add") && obj.containsKey("id") -> "vmess"
+            else -> defaultType
+        }
+        if (type.isBlank() || type in setOf("direct", "block", "dns", "freedom", "blackhole", "selector", "urltest")) return null
 
-        // Check Xray settings.vnext style
+        // Check Xray settings.vnext / settings.servers style
         val vnextFirst = obj["settings"]?.jsonObjectOrNull()?.get("vnext")?.jsonArrayOrNull()?.firstOrNull()?.jsonObjectOrNull()
         val serversFirst = obj["settings"]?.jsonObjectOrNull()?.get("servers")?.jsonArrayOrNull()?.firstOrNull()?.jsonObjectOrNull()
+        val stream = obj["streamSettings"]?.jsonObjectOrNull()
+        val sbTls = obj["tls"]?.jsonObjectOrNull()
+        val xrayTls = stream?.get("tlsSettings")?.jsonObjectOrNull()
+        val xrayReality = stream?.get("realitySettings")?.jsonObjectOrNull()
+        val tlsObj = sbTls ?: xrayTls
+        val realityObj = sbTls?.get("reality")?.jsonObjectOrNull() ?: xrayReality
+        val transportObj = obj["transport"]?.jsonObjectOrNull()
+        val wsObj = stream?.get("wsSettings")?.jsonObjectOrNull()
+        val grpcObj = stream?.get("grpcSettings")?.jsonObjectOrNull()
+        val httpUpgradeObj = stream?.get("httpupgradeSettings")?.jsonObjectOrNull()
+        val xhttpObj = stream?.get("xhttpSettings")?.jsonObjectOrNull()
+
+        val tagName = obj.str("tag").ifBlank { obj.str("remarks") }.ifBlank { obj.str("ps") }.ifBlank { obj.str("name") }
+        val resolvedTransport = parseTransport(
+            transportObj?.str("type")?.ifBlank { null }
+                ?: stream?.str("network")?.ifBlank { null }
+                ?: obj.str("net").ifBlank { null }
+                ?: "tcp"
+        )
+        val hasReality = realityObj?.get("enabled")?.jsonPrimitiveOrNull()?.booleanOrNull == true ||
+            realityObj?.str("publicKey").orEmpty().isNotBlank() ||
+            realityObj?.str("public_key").orEmpty().isNotBlank() ||
+            stream?.str("security").equals("reality", true)
+        val hasTls = sbTls?.get("enabled")?.jsonPrimitiveOrNull()?.booleanOrNull == true ||
+            stream?.str("security").equals("tls", true) ||
+            xrayTls != null
+        val resolvedSecurity = when {
+            hasReality -> SecurityType.REALITY
+            hasTls -> SecurityType.TLS
+            else -> SecurityType.NONE
+        }
+        val resolvedSni = realityObj?.str("serverName").orEmpty()
+            .ifBlank { realityObj?.str("server_name").orEmpty() }
+            .ifBlank { tlsObj?.str("server_name").orEmpty() }
+            .ifBlank { tlsObj?.str("serverName").orEmpty() }
+            .ifBlank { obj.str("sni") }
+        val fpRaw = realityObj?.str("fingerprint").orEmpty()
+            .ifBlank { xrayTls?.str("fingerprint").orEmpty() }
+            .ifBlank { sbTls?.get("utls")?.jsonObjectOrNull()?.str("fingerprint").orEmpty() }
+            .lowercase()
+        val resolvedFp = TlsFingerprint.entries.firstOrNull { it.id == fpRaw } ?: TlsFingerprint.CHROME
+        val resolvedAllowInsecure = tlsObj?.get("insecure")?.jsonPrimitiveOrNull()?.booleanOrNull == true ||
+            tlsObj?.get("allowInsecure")?.jsonPrimitiveOrNull()?.booleanOrNull == true
+        val resolvedHost = transportObj?.get("headers")?.jsonObjectOrNull()?.str("Host").orEmpty()
+            .ifBlank { transportObj?.get("headers")?.jsonObjectOrNull()?.str("host").orEmpty() }
+            .ifBlank { transportObj?.str("host").orEmpty() }
+            .ifBlank { wsObj?.get("headers")?.jsonObjectOrNull()?.str("Host").orEmpty() }
+            .ifBlank { wsObj?.get("headers")?.jsonObjectOrNull()?.str("host").orEmpty() }
+            .ifBlank { httpUpgradeObj?.str("host").orEmpty() }
+            .ifBlank { xhttpObj?.str("host").orEmpty() }
+            .ifBlank { obj.str("host") }
+        val resolvedPath = transportObj?.str("path").orEmpty()
+            .ifBlank { wsObj?.str("path").orEmpty() }
+            .ifBlank { httpUpgradeObj?.str("path").orEmpty() }
+            .ifBlank { xhttpObj?.str("path").orEmpty() }
+            .ifBlank { obj.str("path") }
+        val resolvedServiceName = transportObj?.str("service_name").orEmpty()
+            .ifBlank { grpcObj?.str("serviceName").orEmpty() }
+            .ifBlank { grpcObj?.str("service_name").orEmpty() }
 
         val profile: VpnProfile = when (type) {
             "vless" -> {
-                val server = obj.str("server").ifBlank { vnextFirst?.str("address").orEmpty() }
-                val port = obj.int("server_port") ?: vnextFirst?.int("port") ?: 443
+                val server = obj.str("server").ifBlank { vnextFirst?.str("address").orEmpty() }.ifBlank { obj.str("address") }
+                val port = obj.int("server_port") ?: vnextFirst?.int("port") ?: obj.int("port") ?: 443
                 val userObj = vnextFirst?.get("users")?.jsonArrayOrNull()?.firstOrNull()?.jsonObjectOrNull()
-                val uuid = obj.str("uuid").ifBlank { userObj?.str("id").orEmpty() }
+                val uuid = obj.str("uuid").ifBlank { userObj?.str("id").orEmpty() }.ifBlank { obj.str("id") }
                 val flow = obj.str("flow").ifBlank { userObj?.str("flow").orEmpty() }
-                val tlsObj = obj["tls"]?.jsonObjectOrNull() ?: obj["streamSettings"]?.jsonObjectOrNull()?.get("tlsSettings")?.jsonObjectOrNull()
-                val realityObj = tlsObj?.get("reality")?.jsonObjectOrNull()
-                    ?: obj["streamSettings"]?.jsonObjectOrNull()?.get("realitySettings")?.jsonObjectOrNull()
-                val transportObj = obj["transport"]?.jsonObjectOrNull()
                 VpnProfile(
-                    name = obj.str("tag").ifBlank { "VLESS $server" },
+                    name = tagName.ifBlank { "VLESS $server" },
                     protocol = ProtocolType.VLESS,
                     server = server,
                     port = port,
                     config = VlessConfig(
                         uuid = uuid,
                         flow = flow,
-                        transport = parseTransport(transportObj?.str("type") ?: obj["streamSettings"]?.jsonObjectOrNull()?.str("network") ?: "tcp"),
-                        security = when {
-                            realityObj?.get("enabled")?.jsonPrimitiveOrNull()?.booleanOrNull == true || realityObj?.str("publicKey").orEmpty().isNotBlank() || realityObj?.str("public_key").orEmpty().isNotBlank() -> SecurityType.REALITY
-                            tlsObj?.get("enabled")?.jsonPrimitiveOrNull()?.booleanOrNull == true || obj["streamSettings"]?.jsonObjectOrNull()?.str("security") == "tls" -> SecurityType.TLS
-                            else -> SecurityType.NONE
-                        },
-                        sni = tlsObj?.str("server_name").orEmpty().ifBlank { tlsObj?.str("serverName").orEmpty() },
-                        allowInsecure = tlsObj?.get("insecure")?.jsonPrimitiveOrNull()?.booleanOrNull == true,
+                        transport = resolvedTransport,
+                        security = resolvedSecurity,
+                        sni = resolvedSni,
+                        fingerprint = resolvedFp,
+                        allowInsecure = resolvedAllowInsecure,
                         realityPublicKey = realityObj?.str("public_key").orEmpty().ifBlank { realityObj?.str("publicKey").orEmpty() },
                         realityShortId = realityObj?.str("short_id").orEmpty().ifBlank { realityObj?.str("shortId").orEmpty() },
-                        path = transportObj?.str("path").orEmpty(),
-                        serviceName = transportObj?.str("service_name").orEmpty()
+                        realitySpiderX = realityObj?.str("spiderX").orEmpty().ifBlank { realityObj?.str("spider_x").orEmpty() },
+                        host = resolvedHost,
+                        path = resolvedPath,
+                        serviceName = resolvedServiceName
                     )
                 )
             }
             "vmess" -> {
-                val server = obj.str("server").ifBlank { vnextFirst?.str("address").orEmpty() }
-                val port = obj.int("server_port") ?: vnextFirst?.int("port") ?: 443
+                val server = obj.str("server").ifBlank { vnextFirst?.str("address").orEmpty() }.ifBlank { obj.str("add") }.ifBlank { obj.str("address") }
+                val port = obj.int("server_port") ?: vnextFirst?.int("port") ?: obj.int("port") ?: 443
                 val userObj = vnextFirst?.get("users")?.jsonArrayOrNull()?.firstOrNull()?.jsonObjectOrNull()
-                val uuid = obj.str("uuid").ifBlank { userObj?.str("id").orEmpty() }
-                val tlsObj = obj["tls"]?.jsonObjectOrNull()
-                val transportObj = obj["transport"]?.jsonObjectOrNull()
+                val uuid = obj.str("uuid").ifBlank { userObj?.str("id").orEmpty() }.ifBlank { obj.str("id") }
                 VpnProfile(
-                    name = obj.str("tag").ifBlank { "VMess $server" },
+                    name = tagName.ifBlank { "VMess $server" },
                     protocol = ProtocolType.VMESS,
                     server = server,
                     port = port,
                     config = VmessConfig(
                         uuid = uuid,
-                        alterId = obj.int("alter_id") ?: userObj?.int("alterId") ?: 0,
+                        alterId = obj.int("alter_id") ?: userObj?.int("alterId") ?: obj.int("aid") ?: 0,
                         cipher = obj.str("security").ifBlank { userObj?.str("security").orEmpty() }.ifBlank { "auto" },
-                        transport = parseTransport(transportObj?.str("type") ?: "tcp"),
-                        security = if (tlsObj?.get("enabled")?.jsonPrimitiveOrNull()?.booleanOrNull == true) SecurityType.TLS else SecurityType.NONE,
-                        sni = tlsObj?.str("server_name").orEmpty(),
-                        path = transportObj?.str("path").orEmpty(),
-                        serviceName = transportObj?.str("service_name").orEmpty()
+                        transport = resolvedTransport,
+                        security = if (resolvedSecurity == SecurityType.NONE && obj.str("tls").equals("tls", true)) SecurityType.TLS else if (resolvedSecurity == SecurityType.REALITY) SecurityType.TLS else resolvedSecurity,
+                        sni = resolvedSni,
+                        fingerprint = resolvedFp,
+                        allowInsecure = resolvedAllowInsecure,
+                        host = resolvedHost,
+                        path = resolvedPath,
+                        serviceName = resolvedServiceName
                     )
                 )
             }
             "trojan" -> {
-                val server = obj.str("server").ifBlank { serversFirst?.str("address").orEmpty() }
-                val port = obj.int("server_port") ?: serversFirst?.int("port") ?: 443
-                val tlsObj = obj["tls"]?.jsonObjectOrNull()
+                val server = obj.str("server").ifBlank { serversFirst?.str("address").orEmpty() }.ifBlank { obj.str("address") }
+                val port = obj.int("server_port") ?: serversFirst?.int("port") ?: obj.int("port") ?: 443
                 VpnProfile(
-                    name = obj.str("tag").ifBlank { "Trojan $server" },
+                    name = tagName.ifBlank { "Trojan $server" },
                     protocol = ProtocolType.TROJAN,
                     server = server,
                     port = port,
                     config = TrojanConfig(
                         password = obj.str("password").ifBlank { serversFirst?.str("password").orEmpty() },
-                        sni = tlsObj?.str("server_name").orEmpty()
+                        transport = resolvedTransport,
+                        security = if (resolvedSecurity == SecurityType.NONE) SecurityType.TLS else resolvedSecurity,
+                        sni = resolvedSni,
+                        fingerprint = resolvedFp,
+                        allowInsecure = resolvedAllowInsecure,
+                        realityPublicKey = realityObj?.str("public_key").orEmpty().ifBlank { realityObj?.str("publicKey").orEmpty() },
+                        realityShortId = realityObj?.str("short_id").orEmpty().ifBlank { realityObj?.str("shortId").orEmpty() },
+                        host = resolvedHost,
+                        path = resolvedPath,
+                        serviceName = resolvedServiceName
                     )
                 )
             }
             "shadowsocks" -> {
-                val server = obj.str("server").ifBlank { serversFirst?.str("address").orEmpty() }
-                val port = obj.int("server_port") ?: serversFirst?.int("port") ?: 8388
+                val server = obj.str("server").ifBlank { serversFirst?.str("address").orEmpty() }.ifBlank { obj.str("address") }
+                val port = obj.int("server_port") ?: serversFirst?.int("port") ?: obj.int("port") ?: 8388
                 VpnProfile(
-                    name = obj.str("tag").ifBlank { "SS $server" },
+                    name = tagName.ifBlank { "SS $server" },
                     protocol = ProtocolType.SHADOWSOCKS,
                     server = server,
                     port = port,
@@ -1147,17 +1373,16 @@ object ConfigParser {
                 )
             }
             "hysteria2" -> {
-                val tlsObj = obj["tls"]?.jsonObjectOrNull()
                 val obfsObj = obj["obfs"]?.jsonObjectOrNull()
                 VpnProfile(
-                    name = obj.str("tag").ifBlank { "Hy2 ${obj.str("server")}" },
+                    name = tagName.ifBlank { "Hy2 ${obj.str("server")}" },
                     protocol = ProtocolType.HYSTERIA2,
                     server = obj.str("server"),
-                    port = obj.int("server_port") ?: 443,
+                    port = obj.int("server_port") ?: obj.int("port") ?: 443,
                     config = Hysteria2Config(
                         password = obj.str("password"),
-                        sni = tlsObj?.str("server_name").orEmpty(),
-                        allowInsecure = tlsObj?.get("insecure")?.jsonPrimitiveOrNull()?.booleanOrNull == true,
+                        sni = resolvedSni,
+                        allowInsecure = resolvedAllowInsecure,
                         obfsType = obfsObj?.str("type").orEmpty(),
                         obfsPassword = obfsObj?.str("password").orEmpty(),
                         upMbps = obj.int("up_mbps") ?: 0,
@@ -1165,27 +1390,24 @@ object ConfigParser {
                     )
                 )
             }
-            "tuic" -> {
-                val tlsObj = obj["tls"]?.jsonObjectOrNull()
-                VpnProfile(
-                    name = obj.str("tag").ifBlank { "TUIC ${obj.str("server")}" },
-                    protocol = ProtocolType.TUIC,
-                    server = obj.str("server"),
-                    port = obj.int("server_port") ?: 443,
-                    config = TuicConfig(
-                        uuid = obj.str("uuid"),
-                        password = obj.str("password"),
-                        sni = tlsObj?.str("server_name").orEmpty(),
-                        congestionControl = obj.str("congestion_control").ifBlank { "bbr" },
-                        udpRelayMode = obj.str("udp_relay_mode").ifBlank { "native" }
-                    )
+            "tuic" -> VpnProfile(
+                name = tagName.ifBlank { "TUIC ${obj.str("server")}" },
+                protocol = ProtocolType.TUIC,
+                server = obj.str("server"),
+                port = obj.int("server_port") ?: obj.int("port") ?: 443,
+                config = TuicConfig(
+                    uuid = obj.str("uuid"),
+                    password = obj.str("password"),
+                    sni = resolvedSni,
+                    congestionControl = obj.str("congestion_control").ifBlank { "bbr" },
+                    udpRelayMode = obj.str("udp_relay_mode").ifBlank { "native" }
                 )
-            }
+            )
             "socks" -> {
                 val server = obj.str("server").ifBlank { serversFirst?.str("address").orEmpty() }
-                val port = obj.int("server_port") ?: serversFirst?.int("port") ?: 1080
+                val port = obj.int("server_port") ?: serversFirst?.int("port") ?: obj.int("port") ?: 1080
                 VpnProfile(
-                    name = obj.str("tag").ifBlank { "SOCKS5 $server" },
+                    name = tagName.ifBlank { "SOCKS5 $server" },
                     group = "Proxies",
                     protocol = ProtocolType.SOCKS5,
                     server = server,
@@ -1195,10 +1417,9 @@ object ConfigParser {
             }
             "http" -> {
                 val server = obj.str("server").ifBlank { serversFirst?.str("address").orEmpty() }
-                val port = obj.int("server_port") ?: serversFirst?.int("port") ?: 8080
-                val tlsObj = obj["tls"]?.jsonObjectOrNull()
+                val port = obj.int("server_port") ?: serversFirst?.int("port") ?: obj.int("port") ?: 8080
                 VpnProfile(
-                    name = obj.str("tag").ifBlank { "HTTP $server" },
+                    name = tagName.ifBlank { "HTTP $server" },
                     group = "Proxies",
                     protocol = ProtocolType.HTTP_PROXY,
                     server = server,
@@ -1206,23 +1427,26 @@ object ConfigParser {
                     config = HttpProxyConfig(
                         username = obj.str("username"),
                         password = obj.str("password"),
-                        useTls = tlsObj?.get("enabled")?.jsonPrimitiveOrNull()?.booleanOrNull == true,
-                        sni = tlsObj?.str("server_name").orEmpty()
+                        useTls = hasTls,
+                        sni = resolvedSni
                     )
                 )
             }
-            "ssh" -> VpnProfile(
-                name = obj.str("tag").ifBlank { "SSH ${obj.str("server")}" },
-                protocol = ProtocolType.SSH,
-                server = obj.str("server"),
-                port = obj.int("server_port") ?: 22,
-                config = SshConfig(
-                    username = obj.str("user"),
-                    password = obj.str("password"),
-                    privateKeyPem = obj.str("private_key"),
-                    authMethod = if (obj.str("private_key").isNotBlank()) SshAuthMethod.PRIVATE_KEY else SshAuthMethod.PASSWORD
+            "ssh" -> {
+                val server = obj.str("server").ifBlank { obj.str("host") }.ifBlank { obj.str("address") }
+                VpnProfile(
+                    name = tagName.ifBlank { "SSH $server" },
+                    protocol = ProtocolType.SSH,
+                    server = server,
+                    port = obj.int("server_port") ?: obj.int("port") ?: 22,
+                    config = SshConfig(
+                        username = obj.str("user").ifBlank { obj.str("username") },
+                        password = obj.str("password"),
+                        privateKeyPem = obj.str("private_key"),
+                        authMethod = if (obj.str("private_key").isNotBlank()) SshAuthMethod.PRIVATE_KEY else SshAuthMethod.PASSWORD
+                    )
                 )
-            )
+            }
             else -> return null
         }
 
@@ -1255,11 +1479,18 @@ object ConfigParser {
 
     private fun isEncryptedNpvsContainer(text: String): Boolean =
         text.startsWith("npvs1:", true) ||
-            text.startsWith("npvt1:", true) ||
-            text.endsWith(".npvs", true) ||
-            text.endsWith(".npvt", true) ||
+            text.startsWith("npv4://", true) ||
+            text.startsWith("inpv://", true) ||
+            text.startsWith("npvt://", true) ||
+            text.startsWith("npvs://", true) ||
+            (!text.contains("://") && !text.startsWith("{") && (
+                text.endsWith(".npvs", true) ||
+                    text.endsWith(".npvt", true) ||
+                    text.endsWith(".npv4", true) ||
+                    text.endsWith(".inpv", true)
+                )) ||
             (text.startsWith("NPVS", false) && text.contains("AppKey", true)) ||
-            (text.startsWith("{") && text.contains("\"AppKey\"", true) && (text.contains("\"Data\"", true) || text.contains("\"Config\"", true)))
+            (text.startsWith("{") && (text.contains("\"AppKey\"", true) || text.contains("\"npvs\"", true)))
 
     private fun looksLikeWireGuardConf(text: String): Boolean =
         text.contains("[Interface]", true) && text.contains("[Peer]", true)
@@ -1274,7 +1505,7 @@ object ConfigParser {
     }
 
     private fun extractUrisFromText(text: String): List<String> =
-        Regex("""(vless|vmess|trojan|ss|ssr|hy2|hysteria2|tuic|wg|wireguard|ssh|socks5|socks|tg|https?://t\.me/(?:proxy|socks))://?[^\s"'<>]+""", RegexOption.IGNORE_CASE)
+        Regex("""(vless|vmess|trojan|ss|ssr|hy2|hysteria2|tuic|wg|wireguard|ssh|socks5h|socks5|socks|sstp|ikev2|openconnect|anyconnect|oc|ovpn|openvpn|l2tp-ipsec|l2tp|pptp|tg|https?://t\.me/(?:proxy|socks)|https?)://?[^\s"'<>]+""", RegexOption.IGNORE_CASE)
             .findAll(text).map { it.value }.toList()
 
     private fun decodeBase64Flexible(raw: String): String? = runCatching {

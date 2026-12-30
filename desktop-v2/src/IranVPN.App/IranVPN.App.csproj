@@ -6,7 +6,7 @@
     <ApplicationIcon>Assets\IranVPN.ico</ApplicationIcon>
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
     <AvaloniaUseCompiledBindingsByDefault>false</AvaloniaUseCompiledBindingsByDefault>
-    <Description>Iran VPN v2.2.1 — Free open-source multi-protocol VPN and resilient Speed Test client (In Memory of Iran's Fallen — 18 &amp; 19 Dey)</Description>
+    <Description>Iran VPN v2.2.2 — Free open-source multi-protocol VPN and resilient Speed Test client (In Memory of Iran's Fallen — 18 &amp; 19 Dey)</Description>
   </PropertyGroup>
 
   <ItemGroup>
