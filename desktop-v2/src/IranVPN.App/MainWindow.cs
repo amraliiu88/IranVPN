@@ -70,6 +70,9 @@ public sealed class MainWindow : Window
     private CancellationTokenSource? _pingAllCts;
     private string _pingAllStatus = "";
     private string _selectedSpeedServer = "auto";
+    private bool _speedAdvancedMode;
+    private bool _speedForceDirect;
+    private string _customSpeedUrl = "";
 
     // Live Home controls
     private Button? _connectBtn;
@@ -1567,48 +1570,106 @@ public sealed class MainWindow : Window
     // ------------------------------------------------------------------
     private Control BuildSpeedView()
     {
+        var tunnelUp = _supervisor.Snapshot.Phase == ConnectionPhase.Connected;
+        var effectiveDirect = _speedForceDirect && tunnelUp && !_supervisor.Snapshot.IsFullTunnelActive;
+        var routeSummary = effectiveDirect
+            ? "Route: Direct (Real IP Exposed!)"
+            : tunnelUp
+                ? $"Route: Through VPN ({_supervisor.Snapshot.ActiveProfileName})"
+                : "Route: Direct Internet (VPN Off)";
+
         _speedGauge = new SpeedGaugeControl { Width = 230, Height = 230, HorizontalAlignment = HorizontalAlignment.Center, IsDark = IsDark };
         _speedStageText = new TextBlock { Text = S.SpeedSubtitle, FontSize = 12, Foreground = MutedBrush, HorizontalAlignment = HorizontalAlignment.Center, TextWrapping = TextWrapping.Wrap };
-        _speedMetricsText = new TextBlock { Text = "DL: — Mbps   ·   UL: — Mbps   ·   Ping: — ms   ·   Jitter: — ms   ·   Loss: —%", FontSize = 12.5, FontWeight = FontWeight.SemiBold, Foreground = FgBrush, HorizontalAlignment = HorizontalAlignment.Center };
-        _speedRouteText = new TextBlock { Text = _supervisor.Snapshot.Phase == ConnectionPhase.Connected ? $"Route: Through VPN ({_supervisor.Snapshot.ActiveProfileName})" : "Route: Direct Internet (VPN Off)", FontSize = 11.5, Foreground = AccentBrush, HorizontalAlignment = HorizontalAlignment.Center };
-
-        var serverRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Center };
-        foreach (var opt in SpeedTestService.Servers)
-        {
-            var cap = opt.Id;
-            serverRow.Children.Add(MakeChip(opt.Label, _selectedSpeedServer == opt.Id, () => { _selectedSpeedServer = cap; RenderActiveTab(); }));
-        }
+        _speedMetricsText = new TextBlock { Text = "DL: — Mbps   ·   UL: — Mbps   ·   Ping: — ms   ·   Jitter: — ms   ·   Loss: —%", FontSize = 12.5, FontWeight = FontWeight.SemiBold, Foreground = FgBrush, HorizontalAlignment = HorizontalAlignment.Center, TextWrapping = TextWrapping.Wrap };
+        _speedRouteText = new TextBlock { Text = routeSummary, FontSize = 11.5, Foreground = effectiveDirect ? AmberBrush : AccentBrush, HorizontalAlignment = HorizontalAlignment.Center };
 
         _speedStartBtn = MakeAccentButton(_speed.IsRunning ? S.StopTest : S.StartTest, async () =>
         {
             if (_speed.IsRunning) { _speed.Stop(); return; }
             _speedStartBtn!.Content = S.StopTest;
-            await _speed.RunAsync(_supervisor, _vault, _quota, _selectedSpeedServer);
+            await _speed.RunAsync(_supervisor, _vault, _quota, _selectedSpeedServer, forceDirect: _speedForceDirect, customUrl: _customSpeedUrl);
             RenderActiveTab();
         });
         _speedStartBtn.HorizontalAlignment = HorizontalAlignment.Center;
-        _speedStartBtn.Padding = new Thickness(28, 11);
+        _speedStartBtn.Padding = new Thickness(32, 11);
 
-        var histPanel = new StackPanel { Spacing = 6 };
-        histPanel.Children.Add(new TextBlock { Text = S.History, FontSize = 13.5, FontWeight = FontWeight.Bold, Foreground = FgBrush });
-        foreach (var h in _vault.Data.Preferences.SpeedTestHistory.Take(8))
-        {
-            var ts = DateTimeOffset.FromUnixTimeMilliseconds(h.TimestampMs).ToLocalTime().ToString("MM-dd HH:mm");
-            histPanel.Children.Add(MakeCard(new TextBlock
-            {
-                Text = $"{ts}  ·  ↓ {h.DownloadMbps:0.0} Mbps  ↑ {h.UploadMbps:0.0} Mbps  ·  Ping {h.PingMs?.ToString("0.#") ?? "—"} ms  ·  {h.ServerName}  ({(h.VpnActive ? "VPN" : "Direct")})",
-                FontSize = 11.5, Foreground = FgBrush, TextWrapping = TextWrapping.Wrap
-            }, padding: new Thickness(10, 7)));
-        }
+        var advSwitch = new ToggleSwitch { IsChecked = _speedAdvancedMode, OnContent = "ON", OffContent = "OFF" };
+        advSwitch.IsCheckedChanged += (_, _) => { _speedAdvancedMode = advSwitch.IsChecked == true; RenderActiveTab(); };
+        var advHeader = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        advHeader.Children.Add(new TextBlock { Text = S.AdvancedMode, FontSize = 12.5, FontWeight = FontWeight.SemiBold, Foreground = FgBrush, VerticalAlignment = VerticalAlignment.Center });
+        Grid.SetColumn(advSwitch, 1); advHeader.Children.Add(advSwitch);
 
-        return new ScrollViewer
+        var mainStack = new StackPanel
         {
-            Content = new StackPanel
+            Spacing = 12, Margin = new Thickness(20, 16, 20, 16),
+            Children =
             {
-                Spacing = 12, Margin = new Thickness(20, 16, 20, 16),
-                Children = { new TextBlock { Text = S.TabSpeed, FontSize = 20, FontWeight = FontWeight.Bold, Foreground = FgBrush }, _speedRouteText, _speedGauge, _speedStageText, _speedMetricsText, serverRow, _speedStartBtn, histPanel }
+                new TextBlock { Text = S.TabSpeed, FontSize = 20, FontWeight = FontWeight.Bold, Foreground = FgBrush },
+                _speedRouteText, _speedGauge, _speedStageText, _speedMetricsText, _speedStartBtn,
+                MakeCard(advHeader, padding: new Thickness(12, 6))
             }
         };
+
+        if (_speedAdvancedMode)
+        {
+            var routeRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+            routeRow.Children.Add(MakeChip("VPN Route (Default)", !_speedForceDirect, () => { _speedForceDirect = false; RenderActiveTab(); }));
+            routeRow.Children.Add(MakeChip("Direct (Expose Real IP)", _speedForceDirect, () => { _speedForceDirect = true; RenderActiveTab(); }));
+            mainStack.Children.Add(MakeCard(new StackPanel
+            {
+                Spacing = 6,
+                Children =
+                {
+                    new TextBlock { Text = "Test Route", FontSize = 12, FontWeight = FontWeight.SemiBold, Foreground = FgBrush },
+                    routeRow,
+                    new TextBlock
+                    {
+                        Text = _speedForceDirect
+                            ? "Warning: Direct mode bypasses proxy-only VPN and exposes your real ISP IP address to the test server. In Full Tunnel mode, disconnect VPN first for a true Direct test."
+                            : "Traffic routes through the active VPN tunnel when connected, or your normal connection when disconnected.",
+                        FontSize = 11, Foreground = _speedForceDirect ? AmberBrush : MutedBrush, TextWrapping = TextWrapping.Wrap
+                    }
+                }
+            }, padding: new Thickness(12, 8)));
+
+            var serverRow = new WrapPanel { Orientation = Orientation.Horizontal };
+            foreach (var opt in SpeedTestService.Servers)
+            {
+                var cap = opt.Id;
+                var chip = MakeChip(opt.Label, _selectedSpeedServer == opt.Id, () => { _selectedSpeedServer = cap; RenderActiveTab(); });
+                chip.Margin = new Thickness(0, 0, 6, 4);
+                serverRow.Children.Add(chip);
+            }
+            var srvPanel = new StackPanel
+            {
+                Spacing = 6,
+                Children =
+                {
+                    new TextBlock { Text = "Test Server (Legal Open CDNs / M-Lab Locate)", FontSize = 12, FontWeight = FontWeight.SemiBold, Foreground = FgBrush },
+                    serverRow
+                }
+            };
+            if (_selectedSpeedServer == "custom")
+                srvPanel.Children.Add(LabeledInput("Custom HTTPS Test File URL", _customSpeedUrl, v => _customSpeedUrl = v));
+            mainStack.Children.Add(MakeCard(srvPanel, padding: new Thickness(12, 8)));
+
+            var histPanel = new StackPanel { Spacing = 6 };
+            histPanel.Children.Add(new TextBlock { Text = S.History, FontSize = 13.5, FontWeight = FontWeight.Bold, Foreground = FgBrush });
+            foreach (var h in _vault.Data.Preferences.SpeedTestHistory.Take(8))
+            {
+                var ts = DateTimeOffset.FromUnixTimeMilliseconds(h.TimestampMs).ToLocalTime().ToString("MM-dd HH:mm");
+                histPanel.Children.Add(MakeCard(new TextBlock
+                {
+                    Text = $"{ts}  ·  ↓ {h.DownloadMbps:0.0} Mbps  ↑ {h.UploadMbps:0.0} Mbps  ·  Ping {h.PingMs?.ToString("0.#") ?? "—"} ms  ·  Jitter {h.JitterMs?.ToString("0.#") ?? "—"} ms  ·  Loss {h.PacketLossPercent?.ToString("0") ?? "—"}%  ·  {h.ServerName}  ({(h.VpnActive ? "VPN" : "Direct")})",
+                    FontSize = 11.5, Foreground = FgBrush, TextWrapping = TextWrapping.Wrap
+                }, padding: new Thickness(10, 7)));
+            }
+            if (_vault.Data.Preferences.SpeedTestHistory.Count == 0)
+                histPanel.Children.Add(new TextBlock { Text = "No tests recorded yet.", FontSize = 11.5, Foreground = MutedBrush });
+            mainStack.Children.Add(histPanel);
+        }
+
+        return new ScrollViewer { Content = mainStack };
     }
 
     private void UpdateSpeedUi(SpeedProgress p)

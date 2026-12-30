@@ -26,7 +26,8 @@ public sealed class SpeedTestService
         new("auto", "Auto (Best Available)", "Auto", "Global", "", ""),
         new("cloudflare", "Cloudflare Edge HTTPS", "Anycast", "Global", "https://speed.cloudflare.com/__down?bytes=25000000", "https://speed.cloudflare.com/__up"),
         new("cachefly", "CacheFly Anycast CDN", "Anycast", "Global", "https://cachefly.cachefly.net/10mb.test", ""),
-        new("ovh", "OVH Proof (Europe)", "Gravelines", "FR", "https://proof.ovh.net/files/10Mb.dat", "")
+        new("ovh", "OVH Proof (Europe)", "Gravelines", "FR", "https://proof.ovh.net/files/10Mb.dat", ""),
+        new("custom", "Custom HTTPS Server", "Custom", "User", "", "")
     ];
 
     public event Action<SpeedProgress>? Progress;
@@ -40,13 +41,24 @@ public sealed class SpeedTestService
         VaultStore vault,
         QuotaTracker quota,
         string serverId,
+        bool forceDirect = false,
+        string? customUrl = null,
         CancellationToken outerCt = default)
     {
         Stop();
         _cts = CancellationTokenSource.CreateLinkedTokenSource(outerCt);
         var ct = _cts.Token;
-        var vpnActive = supervisor.Snapshot.Phase == ConnectionPhase.Connected;
-        var routeLabel = vpnActive ? $"Through VPN ({supervisor.Snapshot.ActiveProfileName})" : "Direct Internet (VPN Off)";
+        var tunnelConnected = supervisor.Snapshot.Phase == ConnectionPhase.Connected;
+        var isFullTun = tunnelConnected && supervisor.Snapshot.IsFullTunnelActive;
+        var bypassProxy = forceDirect && tunnelConnected && !isFullTun;
+        var vpnActive = tunnelConnected && !bypassProxy;
+        var routeLabel = bypassProxy
+            ? "Direct (Bypasses VPN Proxy — Real IP Exposed)"
+            : (forceDirect && isFullTun)
+                ? $"Through VPN TUN ({supervisor.Snapshot.ActiveProfileName}) — disconnect for true Direct"
+                : vpnActive
+                    ? $"Through VPN ({supervisor.Snapshot.ActiveProfileName})"
+                    : "Direct Internet (VPN Off)";
 
         long totalDown = 0, totalUp = 0;
         double dlMbps = 0, ulMbps = 0;
@@ -55,7 +67,7 @@ public sealed class SpeedTestService
 
         try
         {
-            using var http = supervisor.CreateRoutedHttpClient(TimeSpan.FromSeconds(18));
+            using var http = supervisor.CreateRoutedHttpClient(TimeSpan.FromSeconds(18), forceDirect: bypassProxy);
             http.DefaultRequestHeaders.UserAgent.ParseAdd($"IranVPN/{AppMeta.Version}");
 
             // 1. Exit IP check
@@ -67,7 +79,7 @@ public sealed class SpeedTestService
             }
             catch { }
 
-            // 2. Real Latency, Jitter & HTTP probe loss (5 samples)
+            // 2. Real Latency, Jitter & HTTP probe loss (5 samples) — recorded strictly when measured
             var samples = new List<double>();
             var fails = 0;
             for (var i = 0; i < 5; i++)
@@ -92,11 +104,20 @@ public sealed class SpeedTestService
                     jitterMs = diffs.Average();
                 }
             }
-            lossPct = fails / 5.0 * 100.0;
+            if (samples.Count > 0 || fails > 0)
+                lossPct = fails / 5.0 * 100.0;
 
-            // 3. Resilient Download cascade (M-Lab NDT7 locate if consented -> selected/Cloudflare -> CacheFly -> OVH)
+            // 3. Legal open download cascade (M-Lab NDT7 locate if consented -> custom -> Cloudflare -> CacheFly -> OVH)
             var dlCandidates = new List<(string name, string url, string city, string country)>();
-            if (serverId == "auto" && vault.Data.Preferences.MlabConsentGiven)
+            var cleanCustom = (customUrl ?? "").Trim();
+            if (serverId == "custom")
+            {
+                if (Uri.TryCreate(cleanCustom, UriKind.Absolute, out var cu) && cu.Scheme == "https")
+                    dlCandidates.Add(("Custom HTTPS Server", cu.ToString(), cu.Host, "Custom"));
+                else
+                    throw new InvalidOperationException("Custom speed test server must be a valid https:// URL.");
+            }
+            else if (serverId == "auto" && vault.Data.Preferences.MlabConsentGiven)
             {
                 try
                 {
@@ -107,8 +128,8 @@ public sealed class SpeedTestService
                         var first = res[0];
                         var mCity = first.TryGetProperty("location", out var lEl) && lEl.TryGetProperty("city", out var cEl) ? cEl.GetString() ?? "M-Lab" : "M-Lab";
                         var mCc = first.TryGetProperty("location", out var l2) && l2.TryGetProperty("country", out var ccEl) ? ccEl.GetString() ?? "" : "";
-                        // Record M-Lab availability note; HTTPS byte stream runs cleanly via CDN fallback unless WS NDT7 added
                         city = mCity; country = mCc;
+                        engineUsed = "M-Lab NDT7 Locate + CDN";
                     }
                 }
                 catch { }
@@ -116,7 +137,7 @@ public sealed class SpeedTestService
 
             if (serverId == "cachefly") dlCandidates.Add(("CacheFly Anycast CDN", Servers[2].DownloadUrl, "Anycast", "Global"));
             else if (serverId == "ovh") dlCandidates.Add(("OVH Proof", Servers[3].DownloadUrl, "Gravelines", "FR"));
-            else
+            else if (serverId != "custom")
             {
                 dlCandidates.Add(("Cloudflare Edge HTTPS", Servers[1].DownloadUrl, "Anycast", "Global"));
                 dlCandidates.Add(("CacheFly Anycast CDN", Servers[2].DownloadUrl, "Anycast", "Global"));
@@ -152,23 +173,26 @@ public sealed class SpeedTestService
                 catch { }
             }
 
-            // 4. Upload test (Cloudflare Edge HTTPS POST)
-            try
+            // 4. Upload test (Cloudflare Edge HTTPS POST — skip for custom download-only URLs unless auto/cloudflare)
+            if (serverId != "custom")
             {
-                var upPayload = new byte[4 * 1024 * 1024];
-                Random.Shared.NextBytes(upPayload);
-                Progress?.Invoke(new("Testing Upload...", 0, dlMbps, 0, pingMs, jitterMs, lossPct, engineUsed, exitIp, routeLabel));
-                var sw = Stopwatch.StartNew();
-                using var content = new ByteArrayContent(upPayload);
-                using var resp = await http.PostAsync(Servers[1].UploadUrl, content, ct);
-                sw.Stop();
-                if (resp.IsSuccessStatusCode)
+                try
                 {
-                    totalUp = upPayload.Length;
-                    ulMbps = (upPayload.Length * 8.0) / Math.Max(0.15, sw.Elapsed.TotalSeconds) / 1_000_000.0;
+                    var upPayload = new byte[4 * 1024 * 1024];
+                    Random.Shared.NextBytes(upPayload);
+                    Progress?.Invoke(new("Testing Upload...", 0, dlMbps, 0, pingMs, jitterMs, lossPct, engineUsed, exitIp, routeLabel));
+                    var sw = Stopwatch.StartNew();
+                    using var content = new ByteArrayContent(upPayload);
+                    using var resp = await http.PostAsync(Servers[1].UploadUrl, content, ct);
+                    sw.Stop();
+                    if (resp.IsSuccessStatusCode)
+                    {
+                        totalUp = upPayload.Length;
+                        ulMbps = (upPayload.Length * 8.0) / Math.Max(0.15, sw.Elapsed.TotalSeconds) / 1_000_000.0;
+                    }
                 }
+                catch { }
             }
-            catch { }
 
             if (vpnActive && !string.IsNullOrEmpty(supervisor.Snapshot.ActiveProfileId))
                 quota.AddDelta(supervisor.Snapshot.ActiveProfileId, totalDown, totalUp);
@@ -204,6 +228,11 @@ public sealed class SpeedTestService
         catch (OperationCanceledException)
         {
             Progress?.Invoke(new("Stopped", 0, dlMbps, ulMbps, pingMs, jitterMs, lossPct, engineUsed, exitIp, routeLabel));
+            return null;
+        }
+        catch (Exception ex)
+        {
+            Progress?.Invoke(new($"Error: {ex.Message}", 0, dlMbps, ulMbps, pingMs, jitterMs, lossPct, engineUsed, exitIp, routeLabel));
             return null;
         }
         finally

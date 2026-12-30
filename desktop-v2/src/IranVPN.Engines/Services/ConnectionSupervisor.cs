@@ -313,13 +313,17 @@ public sealed class ConnectionSupervisor : IAsyncDisposable
         catch { }
     }
 
-    public HttpClient CreateRoutedHttpClient(TimeSpan timeout)
+    public HttpClient CreateRoutedHttpClient(TimeSpan timeout, bool forceDirect = false)
     {
         var handler = new HttpClientHandler();
-        if (_activeLocalPort > 0 && Snapshot.Phase == ConnectionPhase.Connected && !Snapshot.IsFullTunnelActive)
+        if (!forceDirect && _activeLocalPort > 0 && Snapshot.Phase == ConnectionPhase.Connected && !Snapshot.IsFullTunnelActive)
         {
             handler.Proxy = new WebProxy($"http://127.0.0.1:{_activeLocalPort}");
             handler.UseProxy = true;
+        }
+        else if (forceDirect)
+        {
+            handler.UseProxy = false;
         }
         return new HttpClient(handler) { Timeout = timeout };
     }
