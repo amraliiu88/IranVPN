@@ -31,18 +31,20 @@ public sealed class MainWindow : Window
     private bool IsDark => _vault.Data.Preferences.ThemeMode != "light";
     private bool IsMatte => _vault.Data.Preferences.MatteLowPowerMode;
 
-    // Theme brushes (opaque-backed frosted matte so text never collides!)
-    private IBrush BgBrush => BrushOf(IsDark ? "#000000" : "#F1F5F9");
-    private IBrush SurfaceBrush => BrushOf(IsDark ? (IsMatte ? "#111318" : "#12151C") : "#FFFFFF");
-    private IBrush SurfaceAltBrush => BrushOf(IsDark ? "#191E28" : "#E2E8F0");
-    private IBrush ModalBgBrush => BrushOf(IsDark ? "#0D1016" : "#FFFFFF");
-    private IBrush BorderGlassBrush => BrushOf(IsDark ? "#2A3242" : "#CBD5E1");
-    private IBrush FgBrush => BrushOf(IsDark ? "#F8FAFC" : "#0F172A");
-    private IBrush MutedBrush => BrushOf(IsDark ? "#94A3B8" : "#475569");
-    private IBrush AccentBrush => BrushOf("#3B82F6");
-    private IBrush GreenBrush => BrushOf("#22C55E");
-    private IBrush AmberBrush => BrushOf("#F59E0B");
-    private IBrush RedBrush => BrushOf("#EF4444");
+    // Theme brushes (PRISM Obsidian Glass dark / Porcelain light; opaque-backed so text never collides!)
+    private IBrush BgBrush => BrushOf(IsDark ? "#07080B" : "#EEF0F4");
+    private IBrush SurfaceBrush => BrushOf(IsDark ? (IsMatte ? "#0F1117" : "#101218") : "#FFFFFF");
+    private IBrush SurfaceAltBrush => BrushOf(IsDark ? "#171B24" : "#E6E9F0");
+    private IBrush ModalBgBrush => BrushOf(IsDark ? "#0C0E13" : "#FFFFFF");
+    private IBrush BorderGlassBrush => BrushOf(IsDark ? "#262C3B" : "#CBD2DF");
+    private IBrush FgBrush => BrushOf(IsDark ? "#ECEEF4" : "#111318");
+    private IBrush MutedBrush => BrushOf(IsDark ? "#8F96A8" : "#4F5666");
+    private IBrush AccentBrush => BrushOf(IsDark ? "#2FC489" : "#087F53");
+    private IBrush AccentSoftBrush => BrushOf(IsDark ? "#112A22" : "#DCF5EA");
+    private IBrush AccentTextBrush => BrushOf(IsDark ? "#04150E" : "#FFFFFF");
+    private IBrush GreenBrush => BrushOf(IsDark ? "#2FC489" : "#087F53");
+    private IBrush AmberBrush => BrushOf(IsDark ? "#F2B54A" : "#A35F00");
+    private IBrush RedBrush => BrushOf(IsDark ? "#F55C84" : "#C42D58");
 
     // Layout state
     private Grid _rootGrid = null!;
@@ -104,7 +106,7 @@ public sealed class MainWindow : Window
         Height = 680;
         MinWidth = 420;
         MinHeight = 560;
-        Background = Brushes.Black;
+        Background = BgBrush;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
 
         try
@@ -292,6 +294,8 @@ public sealed class MainWindow : Window
 
     private void BuildShell()
     {
+        RequestedThemeVariant = IsDark ? Avalonia.Styling.ThemeVariant.Dark : Avalonia.Styling.ThemeVariant.Light;
+        Background = BgBrush;
         FlowDirection = S.IsRtl ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
         _rootGrid.Background = BgBrush;
         ApplyResponsiveLayout();
@@ -388,7 +392,7 @@ public sealed class MainWindow : Window
         {
             CornerRadius = new CornerRadius(14),
             Padding = vertical ? new Thickness(12, 10) : new Thickness(6, 8),
-            Background = active ? BrushOf("#1E3A5F") : Brushes.Transparent,
+            Background = active ? AccentSoftBrush : Brushes.Transparent,
             BorderBrush = active ? AccentBrush : Brushes.Transparent,
             BorderThickness = new Thickness(1),
             HorizontalAlignment = HorizontalAlignment.Stretch,
@@ -543,7 +547,7 @@ public sealed class MainWindow : Window
         AddMetricCell(metricsGrid, 3, 0, S.TotalUsed, _homeUsedText);
         AddMetricCell(metricsGrid, 3, 1, S.Duration, _homeDurationText);
 
-        _homeSparkline = new SparklineControl { Height = 82, Margin = new Thickness(4, 2) };
+        _homeSparkline = new SparklineControl { Height = 82, Margin = new Thickness(4, 2), IsDark = IsDark };
         var sparkCard = MakeCard(new StackPanel
         {
             Spacing = 4,
@@ -615,14 +619,14 @@ public sealed class MainWindow : Window
         if (_connectBtn == null || _homeStatusText == null) return;
         var (statusLabel, btnBg, borderCol) = snap.Phase switch
         {
-            ConnectionPhase.Connected => (S.Connected, "#14532D", "#22C55E"),
-            ConnectionPhase.Preparing => (S.Preparing, "#1E3A8A", "#3B82F6"),
-            ConnectionPhase.Connecting => (S.Connecting, "#1E3A8A", "#3B82F6"),
-            ConnectionPhase.VerifyingTunnel => (S.Verifying, "#1E3A8A", "#60A5FA"),
-            ConnectionPhase.Reconnecting => (S.Reconnecting, "#78350F", "#F59E0B"),
-            ConnectionPhase.KillSwitchHold => (S.KillSwitchHold, "#7F1D1D", "#EF4444"),
-            ConnectionPhase.Error => (S.ErrorState, "#7F1D1D", "#EF4444"),
-            _ => (S.Disconnected, "#1F2633", "#3B4659")
+            ConnectionPhase.Connected => (S.Connected, "#0E3B2B", "#2FC489"),
+            ConnectionPhase.Preparing => (S.Preparing, "#172554", "#38BDF8"),
+            ConnectionPhase.Connecting => (S.Connecting, "#172554", "#38BDF8"),
+            ConnectionPhase.VerifyingTunnel => (S.Verifying, "#172554", "#2FCBE6"),
+            ConnectionPhase.Reconnecting => (S.Reconnecting, "#451A03", "#F2B54A"),
+            ConnectionPhase.KillSwitchHold => (S.KillSwitchHold, "#4C0519", "#F55C84"),
+            ConnectionPhase.Error => (S.ErrorState, "#4C0519", "#F55C84"),
+            _ => (S.Disconnected, IsDark ? "#171B24" : "#334155", IsDark ? "#2F374A" : "#475569")
         };
 
         _connectBtn.Background = BrushOf(btnBg);
@@ -692,7 +696,7 @@ public sealed class MainWindow : Window
         var addBtn = new Button
         {
             Content = "+", Width = 42, Height = 38, CornerRadius = new CornerRadius(12),
-            Background = AccentBrush, Foreground = Brushes.White, FontSize = 20, FontWeight = FontWeight.Bold,
+            Background = AccentBrush, Foreground = AccentTextBrush, FontSize = 20, FontWeight = FontWeight.Bold,
             HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center
         };
         addBtn.Click += (_, _) => OpenFamilyPickerModal();
@@ -833,7 +837,7 @@ public sealed class MainWindow : Window
         {
             Padding = new Thickness(10, 8),
             CornerRadius = new CornerRadius(14),
-            Background = isSelected ? BrushOf(IsDark ? "#132238" : "#DBEAFE") : SurfaceBrush,
+            Background = isSelected ? AccentSoftBrush : SurfaceBrush,
             BorderBrush = isSelected ? AccentBrush : BorderGlassBrush,
             BorderThickness = new Thickness(isSelected ? 1.5 : 1),
             Cursor = new Cursor(StandardCursorType.Hand),
@@ -969,7 +973,7 @@ public sealed class MainWindow : Window
         {
             sp.Children.Add(new Border
             {
-                Background = BrushOf(fam.IsLegacyWarning ? "#3A1C1C" : "#182334"),
+                Background = BrushOf(fam.IsLegacyWarning ? (IsDark ? "#3A1C22" : "#FEE2E2") : (IsDark ? "#171D28" : "#E6E9F0")),
                 BorderBrush = fam.IsLegacyWarning ? RedBrush : BorderGlassBrush,
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(12), Padding = new Thickness(10, 8),
@@ -1187,9 +1191,9 @@ public sealed class MainWindow : Window
         {
             container.Children.Add(new Border
             {
-                Background = BrushOf("#382B0E"), BorderBrush = AmberBrush, BorderThickness = new Thickness(1),
+                Background = BrushOf(IsDark ? "#382B0E" : "#FEF3C7"), BorderBrush = AmberBrush, BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(12), Padding = new Thickness(10, 8),
-                Child = new TextBlock { Text = missingBanner, FontSize = 11.5, Foreground = BrushOf("#FFE29A"), TextWrapping = TextWrapping.Wrap }
+                Child = new TextBlock { Text = missingBanner, FontSize = 11.5, Foreground = BrushOf(IsDark ? "#FFE29A" : "#78350F"), TextWrapping = TextWrapping.Wrap }
             });
         }
 
@@ -1359,7 +1363,7 @@ public sealed class MainWindow : Window
     // ------------------------------------------------------------------
     private Control BuildSpeedView()
     {
-        _speedGauge = new SpeedGaugeControl { Width = 230, Height = 230, HorizontalAlignment = HorizontalAlignment.Center };
+        _speedGauge = new SpeedGaugeControl { Width = 230, Height = 230, HorizontalAlignment = HorizontalAlignment.Center, IsDark = IsDark };
         _speedStageText = new TextBlock { Text = S.SpeedSubtitle, FontSize = 12, Foreground = MutedBrush, HorizontalAlignment = HorizontalAlignment.Center, TextWrapping = TextWrapping.Wrap };
         _speedMetricsText = new TextBlock { Text = "DL: — Mbps   ·   UL: — Mbps   ·   Ping: — ms   ·   Jitter: — ms   ·   Loss: —%", FontSize = 12.5, FontWeight = FontWeight.SemiBold, Foreground = FgBrush, HorizontalAlignment = HorizontalAlignment.Center };
         _speedRouteText = new TextBlock { Text = _supervisor.Snapshot.Phase == ConnectionPhase.Connected ? $"Route: Through VPN ({_supervisor.Snapshot.ActiveProfileName})" : "Route: Direct Internet (VPN Off)", FontSize = 11.5, Foreground = AccentBrush, HorizontalAlignment = HorizontalAlignment.Center };
@@ -1564,7 +1568,7 @@ public sealed class MainWindow : Window
     {
         _toastText.Text = msg;
         _toastBanner.BorderBrush = error ? RedBrush : AccentBrush;
-        _toastBanner.Background = error ? BrushOf("#3A1515") : BrushOf("#132238");
+        _toastBanner.Background = error ? BrushOf("#7F1D1D") : BrushOf("#11211D");
         _toastBanner.IsVisible = true;
         _toastTimer?.Stop();
         _toastTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4.5) };
@@ -1591,7 +1595,7 @@ public sealed class MainWindow : Window
         Control inputRow = tb;
         if (isPass)
         {
-            var eye = new Button { Content = "👁", Width = 34, Margin = new Thickness(4, 0, 0, 0), Background = SurfaceAltBrush, CornerRadius = new CornerRadius(10) };
+            var eye = new Button { Content = "👁", Width = 34, Margin = new Thickness(4, 0, 0, 0), Background = SurfaceAltBrush, Foreground = FgBrush, CornerRadius = new CornerRadius(10) };
             eye.Click += (_, _) => tb.PasswordChar = tb.PasswordChar == '•' ? '\0' : '•';
             var g = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
             g.Children.Add(tb); Grid.SetColumn(eye, 1); g.Children.Add(eye);
@@ -1615,9 +1619,9 @@ public sealed class MainWindow : Window
         var b = new Button
         {
             Content = text, Padding = new Thickness(10, 6), CornerRadius = new CornerRadius(10), FontSize = 11.5,
-            Background = active ? BrushOf("#1E3A5F") : SurfaceAltBrush,
+            Background = active ? AccentSoftBrush : SurfaceAltBrush,
             BorderBrush = active ? AccentBrush : BorderGlassBrush, BorderThickness = new Thickness(1),
-            Foreground = active ? Brushes.White : FgBrush
+            Foreground = FgBrush
         };
         b.Click += (_, _) => onClick();
         return b;
@@ -1629,9 +1633,9 @@ public sealed class MainWindow : Window
         {
             Content = text, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left,
             Padding = new Thickness(12, 9), CornerRadius = new CornerRadius(11), FontSize = 12.5,
-            Background = danger ? BrushOf("#3B1515") : highlight ? BrushOf("#1D4ED8") : SurfaceAltBrush,
+            Background = danger ? BrushOf(IsDark ? "#3B1520" : "#9F1239") : highlight ? BrushOf(IsDark ? "#133B2E" : "#087F53") : SurfaceAltBrush,
             BorderBrush = danger ? RedBrush : highlight ? AccentBrush : BorderGlassBrush, BorderThickness = new Thickness(1),
-            Foreground = Brushes.White
+            Foreground = (danger || highlight) ? Brushes.White : FgBrush
         };
         b.Click += (_, _) => onClick();
         return b;
@@ -1639,7 +1643,7 @@ public sealed class MainWindow : Window
 
     private Button MakeAccentButton(string text, Action onClick)
     {
-        var b = new Button { Content = text, Padding = new Thickness(16, 8), CornerRadius = new CornerRadius(11), Background = AccentBrush, Foreground = Brushes.White, FontWeight = FontWeight.SemiBold };
+        var b = new Button { Content = text, Padding = new Thickness(16, 8), CornerRadius = new CornerRadius(11), Background = AccentBrush, Foreground = AccentTextBrush, FontWeight = FontWeight.SemiBold };
         b.Click += (_, _) => onClick();
         return b;
     }
@@ -1653,7 +1657,7 @@ public sealed class MainWindow : Window
 
     private Button MakeDangerButton(string text, Action onClick)
     {
-        var b = new Button { Content = text, Padding = new Thickness(12, 7), CornerRadius = new CornerRadius(11), Background = BrushOf("#7F1D1D"), BorderBrush = RedBrush, BorderThickness = new Thickness(1), Foreground = Brushes.White, FontSize = 12 };
+        var b = new Button { Content = text, Padding = new Thickness(12, 7), CornerRadius = new CornerRadius(11), Background = BrushOf("#9F1239"), BorderBrush = RedBrush, BorderThickness = new Thickness(1), Foreground = Brushes.White, FontSize = 12 };
         b.Click += (_, _) => onClick();
         return b;
     }
