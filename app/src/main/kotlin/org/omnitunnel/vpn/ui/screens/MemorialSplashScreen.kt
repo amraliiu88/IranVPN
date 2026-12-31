@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import org.omnitunnel.vpn.R
+import org.omnitunnel.vpn.ui.theme.LocalGlassConfig
 
 /**
  * Cold-launch memorial splash screen shown once per app process launch
@@ -46,14 +47,19 @@ import org.omnitunnel.vpn.R
  */
 @Composable
 fun MemorialSplashScreen(onFinished: () -> Unit) {
-    val alpha = remember { Animatable(0f) }
-    val scale = remember { Animatable(0.88f) }
+    val reduceMotion = LocalGlassConfig.current.reduceMotion
+    val alpha = remember { Animatable(if (reduceMotion) 1f else 0f) }
+    val scale = remember { Animatable(if (reduceMotion) 1f else 0.96f) }
 
-    LaunchedEffect(Unit) {
-        alpha.animateTo(1f, animationSpec = tween(420, easing = FastOutSlowInEasing))
-        scale.animateTo(1f, animationSpec = tween(520, easing = FastOutSlowInEasing))
+    LaunchedEffect(reduceMotion) {
+        if (reduceMotion) {
+            alpha.snapTo(1f); scale.snapTo(1f)
+        } else {
+            alpha.animateTo(1f, animationSpec = tween(220, easing = FastOutSlowInEasing))
+            scale.animateTo(1f, animationSpec = tween(220, easing = FastOutSlowInEasing))
+        }
         delay(1900L)
-        alpha.animateTo(0f, animationSpec = tween(320))
+        if (!reduceMotion) alpha.animateTo(0f, animationSpec = tween(180))
         onFinished()
     }
 

@@ -1,6 +1,11 @@
 package org.omnitunnel.vpn.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -297,7 +302,11 @@ fun ProfilesScreen(
             }
 
             // Expandable Inline Search Field (hidden until magnifying glass tapped)
-            AnimatedVisibility(visible = searchExpanded || query.isNotEmpty()) {
+            AnimatedVisibility(
+                visible = searchExpanded || query.isNotEmpty(),
+                enter = if (glassCfg.reduceMotion) EnterTransition.None else fadeIn(tween(150)) + expandVertically(tween(180)),
+                exit = if (glassCfg.reduceMotion) ExitTransition.None else fadeOut(tween(100)) + shrinkVertically(tween(150))
+            ) {
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
@@ -524,8 +533,8 @@ fun ProfilesScreen(
         // Frosted Matte Liquid Glass Hamburger Drawer (physical LEFT side, 100% opaque matte backing!)
         AnimatedVisibility(
             visible = showDrawer,
-            enter = fadeIn(),
-            exit = fadeOut()
+            enter = if (glassCfg.reduceMotion) EnterTransition.None else fadeIn(tween(150)),
+            exit = if (glassCfg.reduceMotion) ExitTransition.None else fadeOut(tween(110))
         ) {
             Box(
                 modifier = Modifier
@@ -537,8 +546,8 @@ fun ProfilesScreen(
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             AnimatedVisibility(
                 visible = showDrawer,
-                enter = slideInHorizontally(initialOffsetX = { -it }),
-                exit = slideOutHorizontally(targetOffsetX = { -it }),
+                enter = if (glassCfg.reduceMotion) EnterTransition.None else slideInHorizontally(tween(220), initialOffsetX = { -it }),
+                exit = if (glassCfg.reduceMotion) ExitTransition.None else slideOutHorizontally(tween(180), targetOffsetX = { -it }),
                 modifier = Modifier.align(Alignment.CenterStart)
             ) {
                 CompositionLocalProvider(LocalLayoutDirection provides if (s.isFa) LayoutDirection.Rtl else LayoutDirection.Ltr) {

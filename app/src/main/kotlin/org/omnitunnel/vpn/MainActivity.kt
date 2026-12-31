@@ -22,6 +22,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -93,6 +94,8 @@ import org.omnitunnel.vpn.ui.theme.GlassBlueConnecting
 import org.omnitunnel.vpn.ui.theme.GlassGrayDisconnected
 import org.omnitunnel.vpn.ui.theme.GlassGreenConnected
 import org.omnitunnel.vpn.ui.theme.OmniTunnelTheme
+import org.omnitunnel.vpn.ui.theme.MotionPolicy
+import org.omnitunnel.vpn.ui.theme.rememberSystemAnimationsEnabled
 
 class MainActivity : ComponentActivity() {
     private val vm: AppViewModel by viewModels()
@@ -302,10 +305,12 @@ class MainActivity : ComponentActivity() {
                 FloatingTabItem(strings.tabSettings, Icons.Rounded.Settings)
             )
 
+            val systemMotion = rememberSystemAnimationsEnabled()
+            val motionEnabled = MotionPolicy.enabled(prefs.reduceMotion, prefs.matteLowPowerMode, systemMotion)
             OmniTunnelTheme(
                 themeMode = prefs.themeMode,
                 matteLowPowerMode = prefs.matteLowPowerMode,
-                reduceMotion = prefs.reduceMotion
+                reduceMotion = !motionEnabled
             ) {
                 CompositionLocalProvider(
                     LocalAppStrings provides strings,
@@ -330,11 +335,15 @@ class MainActivity : ComponentActivity() {
                             Box(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
                                 AnimatedContent(
                                     targetState = tab,
+                                    modifier = Modifier.fillMaxSize(),
                                     transitionSpec = {
-                                        if (prefs.reduceMotion) {
+                                        if (!motionEnabled) {
                                             fadeIn(tween(0)) togetherWith fadeOut(tween(0))
                                         } else {
-                                            (fadeIn(tween(220)) + scaleIn(initialScale = 0.97f, animationSpec = tween(220))) togetherWith fadeOut(tween(150))
+                                            val direction = (if (targetState > initialState) 1 else -1) *
+                                                (if (layoutDir == LayoutDirection.Rtl) -1 else 1)
+                                            (fadeIn(tween(190)) + scaleIn(initialScale = 0.988f, animationSpec = tween(220)) +
+                                                slideInHorizontally(tween(220)) { width -> width * direction / 24 }) togetherWith fadeOut(tween(110))
                                         }
                                     },
                                     label = "tabMorph"
