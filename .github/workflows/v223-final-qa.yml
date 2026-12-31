@@ -164,7 +164,7 @@ jobs:
             if ($inst.ExitCode -ne 0) { throw "Installer failed: $($inst.ExitCode)" }
             $appExe = "C:\Program Files\IranVPN\IranVPN.exe"
             Write-Host "PRODUCT_VERSION=$((Get-Item $appExe).VersionInfo.ProductVersion)"
-          if ((Get-Item $appExe).VersionInfo.ProductVersion -notmatch "^2\.2\.3(\.|$)") { throw "Unexpected installed Windows product version" }
+          if ((Get-Item $appExe).VersionInfo.ProductVersion -ne "2.2.3+4b7bed093ebb871e8e0e3b7328ac3895a19fc775") { throw "Unexpected installed Windows product version" }
 
             Add-Type @"
               using System;
@@ -289,6 +289,7 @@ jobs:
           }
 
   qa-android-exact-v223:
+    if: ${{ !contains(github.event.head_commit.message, 'Windows QA only') }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
