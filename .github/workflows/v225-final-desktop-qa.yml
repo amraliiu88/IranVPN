@@ -243,6 +243,7 @@ jobs:
             $null = Find-Ui $proc 'Automatically check for updates'
             $null = Find-Ui $proc 'Automatically download verified updates'
             Write-Host 'UPDATER_SETTINGS_PRESENT=PASS'
+            if ((Get-Item $appExe).VersionInfo.ProductVersion.StartsWith('2.2.5')) { $null = Find-Ui $proc 'Reduce motion'; Write-Host 'REDUCE_MOTION_OPTION_PRESENT=PASS' }
             Open-Ui $proc 'Check now'
             $null = Find-Ui $proc 'Checking signed releases|newest eligible version|Verified release available|Unable to verify a newer update|Downloading verified|Verified installer ready|Update check paused' 18
             Write-Host 'UPDATER_MANUAL_ENTRY_ACTIVE=PASS'
