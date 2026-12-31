@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/brand-icons/iran_vpn_512.png" alt="Iran VPN logo" width="94" />
+<img src="docs/landing/iran-vpn-neon.png" alt="Iran VPN — transparent animated neon Iran map logo" width="144" />
 
 <img src="docs/landing/iranvpn-hero.svg" width="100%" alt="Iran VPN — one client, multiple protocols. Concept illustration of the home screen with a blue and teal gradient." />
 
