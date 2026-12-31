@@ -1,0 +1,62 @@
+name: Exact v2.2.4 Windows alternate architectures smoke
+on:
+  push:
+    branches: [qa/v224-windows-arch]
+    paths: ['.github/workflows/v224-windows-arch.yml']
+permissions:
+  contents: read
+jobs:
+  smoke:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2025
+            arch: x86
+            sha: c13f44a8ff40cb8cc5ed929824b6f5cdc4c546ee0d726fc03464381e5777a61f
+            machine: 332
+          - runner: windows-11-arm
+            arch: ARM64
+            sha: 7fe95e7211e36ed5fe3f3d027fe6f19ab89ce6ece8a18063e27049f6ad8bbc49
+            machine: 43620
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - name: Exact installer hash architecture clean installation and launch
+        shell: pwsh
+        env:
+          ARCH: ${{ matrix.arch }}
+          SHA: ${{ matrix.sha }}
+          MACHINE: ${{ matrix.machine }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $file = Join-Path $env:RUNNER_TEMP "IranVPN-Windows-$($env:ARCH)-Setup.exe"
+          curl.exe --fail --location --retry 2 --proto '=https' --proto-redir '=https' -o $file "https://github.com/amraliiu88/IranVPN/releases/download/v2.2.4/IranVPN-Windows-$($env:ARCH)-Setup.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'Download failed' }
+          if ((Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant() -ne $env:SHA) { throw 'Hash mismatch' }
+          $inst = Start-Process $file -ArgumentList '/S' -Wait -PassThru
+          if ($inst.ExitCode -ne 0) { throw "Installer exit $($inst.ExitCode)" }
+          $paths = @("$env:ProgramFiles\IranVPN\IranVPN.exe", "${env:ProgramFiles(x86)}\IranVPN\IranVPN.exe")
+          $appExe = $paths | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (!$appExe) { throw 'Installed app not found' }
+          $version = (Get-Item $appExe).VersionInfo.ProductVersion
+          Write-Host "PRODUCT_VERSION=$version"
+          if ($version -ne '2.2.4+54a1c817b8ec1f25fff4045593961ba455da8fd0') { throw 'Wrong installed version' }
+          $stream = [System.IO.File]::OpenRead($appExe)
+          try {
+            $reader = [System.IO.BinaryReader]::new($stream)
+            $stream.Position = 60
+            $pe = $reader.ReadInt32()
+            $stream.Position = $pe
+            if ($reader.ReadUInt32() -ne 17744) { throw 'Invalid PE signature' }
+            $machine = $reader.ReadUInt16()
+          } finally { $stream.Dispose() }
+          if ($machine -ne [int]$env:MACHINE) { throw "Unexpected PE architecture $machine" }
+          $proc = Start-Process $appExe -ArgumentList '--skip-splash' -PassThru
+          try {
+            Start-Sleep -Seconds 15
+            if ($proc.HasExited) { throw "App exited early $($proc.ExitCode)" }
+            Write-Host 'NATIVE_ARCH_INSTALL_AND_LAUNCH=PASS'
+          } finally {
+            if (!$proc.HasExited) { Stop-Process -Id $proc.Id -Force }
+          }
