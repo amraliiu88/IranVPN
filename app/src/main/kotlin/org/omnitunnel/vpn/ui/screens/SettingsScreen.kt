@@ -66,7 +66,8 @@ fun SettingsScreen(
     onOpenSystemVpnSettings: () -> Unit,
     onLoadApps: () -> Unit,
     onCopyLogs: (String) -> Unit,
-    onWipeVault: () -> Unit
+    onWipeVault: () -> Unit,
+    updatePanel: @Composable () -> Unit = {}
 ) {
     val s = LocalAppStrings.current
     var showMatrix by remember { mutableStateOf(false) }
@@ -92,6 +93,8 @@ fun SettingsScreen(
                 }
             }
         }
+
+        item { updatePanel() }
 
         // Language & Theme & Performance
         item {
@@ -257,7 +260,7 @@ fun SettingsScreen(
             SectionCard(title = if (s.isFa) "تشخیص، سخت‌افزار و شفافیت فنی" else "Diagnostics, Device & Transparency") {
                 Text(
                     text = "Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT}) · ABI: $abis\n" +
-                        "Low-RAM Mode: ${if (isWeak) "Yes (auto-tuned)" else "No"} · App v2.1.0 (minSdk 24, v1+v2+v3)\n" +
+                        "Low-RAM Mode: ${if (isWeak) "Yes (auto-tuned)" else "No"} · App v${org.omnitunnel.vpn.BuildConfig.VERSION_NAME} (minSdk 24, v1+v2+v3)\n" +
                         engineStatus,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
