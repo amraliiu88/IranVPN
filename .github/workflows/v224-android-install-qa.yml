@@ -1,0 +1,484 @@
+name: Android diagnostic install QA only — exact public 2.2.4 APK
+on:
+  push:
+    branches: [qa/v224-android-install]
+    paths: ['.github/workflows/v224-android-install-qa.yml']
+permissions:
+  contents: read
+jobs:
+  qa-api35-install-and-persistence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Enable KVM perms
+        run: |
+          if [ -e /dev/kvm ]; then
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+            sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          fi
+      - name: Download EXACT published v2.2.4 Universal APK + v2.2.1 APK & verify SHA-256
+        run: |
+          mkdir -p /tmp/qa && cd /tmp/qa
+          curl -fSL -o IranVPN-Android-Universal.apk "https://github.com/amraliiu88/IranVPN/releases/download/v2.2.4-android-test/IranVPN-Android-Universal-test-v2.2.4.apk"
+          curl -fSL -o v221-Universal.apk "https://github.com/amraliiu88/IranVPN/releases/download/v2.2.1/IranVPN-Android-Universal.apk"
+          EXPECTED="a6de8dfb22b60e210c3e38749f0f2b562ec2c97216d16407e5cb2ebad393dab6"
+          ACTUAL=$(sha256sum IranVPN-Android-Universal.apk | awk '{print $1}')
+          echo "ANDROID_APK_SHA256=$ACTUAL"
+          test "$ACTUAL" = "$EXPECTED"
+          echo "ANDROID_SHA256_MATCH=OK"
+
+      - name: Write local controlled SOCKS5 server, UI helper, synthetic NPV fixtures & QA script
+        run: |
+          cat > /tmp/qa/qa_socks5_echo.py <<'PYEOF'
+          import json, select, socket, sys, threading, time
+          from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+          BIND_HOST, SOCKS_PORT, HTTP_PORT = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
+          MARKER, LOG_PATH = sys.argv[4], sys.argv[5]
+          ALLOWED = {("qa-proof.iranvpn.test", 8080), ("203.0.113.10", 8080)}
+
+          log_lock = threading.Lock()
+          def log_event(ev):
+              ev["ts"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+              with log_lock:
+                  with open(LOG_PATH, "a", encoding="utf-8") as f:
+                      f.write(json.dumps(ev) + "\n")
+              print("QA_SOCKS5_EVENT:", json.dumps(ev), flush=True)
+
+          class EchoHandler(BaseHTTPRequestHandler):
+              def do_GET(self):
+                  body = f"{MARKER} path={self.path}\n".encode("utf-8")
+                  self.send_response(200)
+                  self.send_header("Content-Type", "text/plain")
+                  self.send_header("Content-Length", str(len(body)))
+                  self.end_headers()
+                  self.wfile.write(body)
+                  log_event({"event": "http_echo", "path": self.path, "bytes": len(body)})
+              def log_message(self, fmt, *args):
+                  pass
+
+          http_srv = ThreadingHTTPServer(("127.0.0.1", HTTP_PORT), EchoHandler)
+          threading.Thread(target=http_srv.serve_forever, daemon=True).start()
+
+          def recv_exact(sock, n):
+              buf = b""
+              while len(buf) < n:
+                  chunk = sock.recv(n - len(buf))
+                  if not chunk: raise EOFError("short read")
+                  buf += chunk
+              return buf
+
+          def relay(c, r, dest, port):
+              up = down = 0
+              try:
+                  while True:
+                      rr, _, _ = select.select([c, r], [], [], 10.0)
+                      if not rr: break
+                      for s in rr:
+                          data = s.recv(16384)
+                          if not data: return up, down
+                          if s is c: r.sendall(data); up += len(data)
+                          else: c.sendall(data); down += len(data)
+              finally:
+                  log_event({"event": "accepted_closed", "dest": dest, "port": port, "bytes_up": up, "bytes_down": down})
+
+          def handle_client(conn):
+              try:
+                  conn.settimeout(10)
+                  ver, nmethods = recv_exact(conn, 2)
+                  if ver != 5: return
+                  recv_exact(conn, nmethods)
+                  conn.sendall(b"\x05\x00")
+                  ver, cmd, _, atyp = recv_exact(conn, 4)
+                  if ver != 5 or cmd != 1:
+                      conn.sendall(b"\x05\x07\x00\x01\x00\x00\x00\x00\x00\x00"); return
+                  if atyp == 1: dest = socket.inet_ntop(socket.AF_INET, recv_exact(conn, 4))
+                  elif atyp == 3: dest = recv_exact(conn, recv_exact(conn, 1)[0]).decode("utf-8", "replace")
+                  elif atyp == 4: dest = socket.inet_ntop(socket.AF_INET6, recv_exact(conn, 16))
+                  else: conn.sendall(b"\x05\x08\x00\x01\x00\x00\x00\x00\x00\x00"); return
+                  port = int.from_bytes(recv_exact(conn, 2), "big")
+                  if (dest.lower(), port) not in ALLOWED:
+                      log_event({"event": "refused", "dest": dest, "port": port})
+                      conn.sendall(b"\x05\x02\x00\x01\x00\x00\x00\x00\x00\x00"); return
+                  remote = socket.create_connection(("127.0.0.1", HTTP_PORT), timeout=5)
+                  conn.sendall(b"\x05\x00\x00\x01\x00\x00\x00\x00\x00\x00")
+                  log_event({"event": "accepted", "dest": dest, "port": port})
+                  with remote:
+                      relay(conn, remote, dest, port)
+              except Exception as e:
+                  log_event({"event": "error", "msg": str(e)[:120]})
+              finally:
+                  conn.close()
+
+          srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+          srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+          srv.bind((BIND_HOST, SOCKS_PORT))
+          srv.listen(64)
+          log_event({"event": "ready", "socks": f"{BIND_HOST}:{SOCKS_PORT}", "http": f"127.0.0.1:{HTTP_PORT}"})
+          while True:
+              c, _ = srv.accept()
+              threading.Thread(target=handle_client, args=(c,), daemon=True).start()
+          PYEOF
+
+          cat > /tmp/qa/ui.py <<'PYEOF'
+          import re, subprocess, sys, time
+          import xml.etree.ElementTree as ET
+
+          def adb(*args, check=True):
+              return subprocess.run(["adb", *args], check=check, capture_output=True, text=True)
+
+          def dump_xml():
+              adb("shell", "uiautomator", "dump", "/sdcard/ui.xml", check=False)
+              out = adb("shell", "cat", "/sdcard/ui.xml", check=False).stdout
+              if "<hierarchy" not in out:
+                  return []
+              out = out[out.index("<hierarchy"):]
+              root = ET.fromstring(out)
+              nodes = []
+              for n in root.iter("node"):
+                  b = n.attrib.get("bounds", "")
+                  m = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", b)
+                  if not m: continue
+                  x1, y1, x2, y2 = map(int, m.groups())
+                  nodes.append({
+                      "text": n.attrib.get("text", ""),
+                      "desc": n.attrib.get("content-desc", ""),
+                      "rid": n.attrib.get("resource-id", ""),
+                      "cls": n.attrib.get("class", ""),
+                      "cx": (x1 + x2) // 2,
+                      "cy": (y1 + y2) // 2,
+                      "bounds": (x1, y1, x2, y2),
+                  })
+              return nodes
+
+          def tap(x, y, wait=1.0):
+              adb("shell", "input", "tap", str(x), str(y))
+              time.sleep(wait)
+
+          def find(nodes, needle, exact=False):
+              nl = needle.lower()
+              for n in nodes:
+                  t, d = n["text"].lower(), n["desc"].lower()
+                  if exact:
+                      if t == nl or d == nl: return n
+                  else:
+                      if nl in t or nl in d: return n
+              return None
+
+          def tap_text(needle, wait=1.2, exact=False, scrolls=0):
+              for s in range(scrolls + 1):
+                  nodes = dump_xml()
+                  hit = find(nodes, needle, exact=exact)
+                  if hit:
+                      print(f"TAP '{needle}' -> ({hit['cx']},{hit['cy']}) text={hit['text']!r} desc={hit['desc']!r}", flush=True)
+                      tap(hit["cx"], hit["cy"], wait=wait)
+                      return hit
+                  if s < scrolls:
+                      adb("shell", "input", "swipe", "540", "1700", "540", "700", "350")
+                      time.sleep(0.8)
+              raise RuntimeError(f"Could not find UI element matching {needle!r}")
+
+          def visible_texts():
+              nodes = dump_xml()
+              out = []
+              for n in nodes:
+                  if n["text"]: out.append(n["text"])
+                  elif n["desc"]: out.append(f"[{n['desc']}]")
+              return out
+
+          cmd = sys.argv[1]
+          if cmd == "tap":
+              scrolls = int(sys.argv[3]) if len(sys.argv) > 3 else 0
+              tap_text(sys.argv[2], scrolls=scrolls)
+          elif cmd == "tap-exact":
+              tap_text(sys.argv[2], exact=True)
+          elif cmd == "tap-opt":
+              nodes = dump_xml()
+              hit = find(nodes, sys.argv[2])
+              if hit:
+                  print(f"TAP_OPT '{sys.argv[2]}' -> ({hit['cx']},{hit['cy']})", flush=True)
+                  tap(hit["cx"], hit["cy"], wait=1.0)
+              else:
+                  print(f"TAP_OPT '{sys.argv[2]}' not shown", flush=True)
+          elif cmd == "dump":
+              print("UI_TEXTS:", " | ".join(visible_texts()), flush=True)
+          elif cmd == "assert-present":
+              needle = sys.argv[2]
+              scrolls = int(sys.argv[3]) if len(sys.argv) > 3 else 3
+              for s in range(scrolls + 1):
+                  nodes = dump_xml()
+                  if find(nodes, needle):
+                      print(f"ASSERT_PRESENT_OK: {needle}", flush=True)
+                      sys.exit(0)
+                  if s < scrolls:
+                      adb("shell", "input", "swipe", "540", "1700", "540", "700", "350")
+                      time.sleep(0.7)
+              print("LAST_UI:", " | ".join(visible_texts()), flush=True)
+              sys.exit(f"ASSERT_PRESENT_FAILED: {needle}")
+          elif cmd == "pick-file":
+              fname = sys.argv[2]
+              time.sleep(1.5)
+              # If DocumentsUI shows Downloads/file directly, tap it; else open drawer -> Downloads
+              for attempt in range(4):
+                  nodes = dump_xml()
+                  hit = find(nodes, fname)
+                  if hit:
+                      print(f"PICK_FILE '{fname}' -> ({hit['cx']},{hit['cy']})", flush=True)
+                      tap(hit["cx"], hit["cy"], wait=1.8)
+                      sys.exit(0)
+                  # Check hamburger "Show roots"
+                  roots = find(nodes, "Show roots")
+                  if roots and attempt == 0:
+                      tap(roots["cx"], roots["cy"], wait=1.0)
+                      dl = find(dump_xml(), "Downloads", exact=True)
+                      if dl:
+                          tap(dl["cx"], dl["cy"], wait=1.2)
+                          continue
+                  adb("shell", "input", "swipe", "540", "1600", "540", "800", "300")
+                  time.sleep(0.8)
+              print("DOCUMENTS_UI:", " | ".join(visible_texts()), flush=True)
+              sys.exit(f"PICK_FILE_FAILED: {fname}")
+          elif cmd == "tap-orb":
+              nodes = dump_xml()
+              for key in ("Disconnected", "Connect", "Ready", "Error", "Connected"):
+                  hit = find(nodes, key)
+                  if hit and hit["cy"] < 1400 and hit["cy"] > 300:
+                      print(f"TAP_ORB ({key}) -> ({hit['cx']},{hit['cy']}) text={hit['text']!r} desc={hit['desc']!r}", flush=True)
+                      tap(hit["cx"], hit["cy"], wait=1.8)
+                      sys.exit(0)
+              # Fallback to known orb center inside 1080x2400 Pixel 6 viewport
+              print("TAP_ORB fallback (540,780)", flush=True)
+              tap(540, 780, wait=1.8)
+          PYEOF
+
+          cat > /tmp/qa/android_qa.sh <<'EOF'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          RUN_ID="${GITHUB_RUN_ID}"
+          MARKER="IRANVPN_QA_ANDROID_PROOF_${RUN_ID}"
+          SOCKS_LOG="/tmp/qa/android_socks5.log"
+          : > "$SOCKS_LOG"
+
+          python3 /tmp/qa/qa_socks5_echo.py 0.0.0.0 18080 18081 "$MARKER" "$SOCKS_LOG" &
+          SRV_PID=$!
+          trap 'kill $SRV_PID 2>/dev/null || true' EXIT
+          sleep 2
+
+          # Prepare synthetic files (zero real credentials/secrets)
+          python3 - <<'PY'
+          import base64
+          from pathlib import Path
+          d = Path("/tmp/qa/files"); d.mkdir(parents=True, exist_ok=True)
+          (d / "qa-seed-v221.txt").write_text("socks5://10.0.2.2:18079#QA-SEED-V221\n", encoding="utf-8")
+          npvo = '\ufeff{"format":"NPVO1","v2rayConfigs":["socks5://10.0.2.2:18080#QA-NPVO1-OK","npvs1:syntheticLockedBlob"]}'
+          (d / "qa-open-mixed.npvs").write_bytes(npvo.encode("utf-8"))
+          bundle = "socks5://10.0.2.2:18082#QA-NPVT1-SOCKS\nvless://11111111-2222-3333-4444-555555555555@qa-vless.example.com:443?security=tls&sni=qa-vless.example.com#QA-NPVT1-VLESS"
+          (d / "qa-npvt1.txt").write_text("NPVT1:" + base64.b64encode(bundle.encode()).decode(), encoding="utf-8")
+          (d / "qa-locked.npv4").write_bytes(bytes([0x00,0x01,0x02,0xFF,0xFE,0x10,0x00,0x4E,0x50,0x56,0x34]))
+          PY
+
+          adb push /tmp/qa/files/. /sdcard/Download/
+          for f in qa-seed-v221.txt qa-open-mixed.npvs qa-npvt1.txt qa-locked.npv4; do
+            adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d "file:///sdcard/Download/$f" >/dev/null
+          done
+
+          # Verify nc/curl tool availability inside emulator
+          echo "=== EMULATOR NET TOOLS ==="
+          adb shell "command -v curl || command -v nc || toybox --list | grep -w nc || true"
+
+          dismiss_popups() {
+            python3 /tmp/qa/ui.py tap-opt "While using" || true
+            python3 /tmp/qa/ui.py tap-opt "Allow" || true
+            python3 /tmp/qa/ui.py tap-opt "Not now" || true
+          }
+
+          dismiss_report() {
+            python3 /tmp/qa/ui.py dump
+            python3 /tmp/qa/ui.py tap-opt "OK" || python3 /tmp/qa/ui.py tap-opt "Close" || python3 /tmp/qa/ui.py tap-opt "Dismiss" || adb shell input keyevent 4
+            sleep 0.8
+          }
+
+          # Fresh install of the exact diagnostic APK in a disposable emulator only.
+          echo "=== FRESH v2.2.4 INSTALL AND SETTINGS ==="
+          adb install /tmp/qa/IranVPN-Android-Universal.apk
+          adb shell dumpsys package org.omnitunnel.vpn | grep -E 'versionCode=9( |$)|versionName=2.2.4( |$)'
+          adb shell am start -W -n org.omnitunnel.vpn/.MainActivity
+          sleep 7
+          dismiss_popups
+          python3 /tmp/qa/ui.py tap "Settings"
+          python3 /tmp/qa/ui.py assert-present "Verified updates" 3
+          python3 /tmp/qa/ui.py assert-present "Check for updates" 3
+          adb shell am force-stop org.omnitunnel.vpn
+          adb uninstall org.omnitunnel.vpn  # disposable CI emulator ONLY
+          echo "ANDROID_V224_FRESH_SETTINGS_PASS"
+
+          # --- STEP A: Install v2.2.1 & seed saved profile QA-SEED-V221 ---
+          echo "=== STEP A: INSTALL v2.2.1 & SEED SAVED PROFILE ==="
+          adb logcat -c
+          adb install /tmp/qa/v221-Universal.apk
+          adb shell am start -n org.omnitunnel.vpn/.MainActivity
+          sleep 7
+          dismiss_popups
+          python3 /tmp/qa/ui.py tap "Profiles"
+          python3 /tmp/qa/ui.py tap "Add Config"
+          python3 /tmp/qa/ui.py tap "V2Ray"
+          python3 /tmp/qa/ui.py tap "Import File"
+          python3 /tmp/qa/ui.py pick-file "qa-seed-v221.txt"
+          echo "--- v2.2.1 Seed Report ---"
+          dismiss_report
+          python3 /tmp/qa/ui.py assert-present "QA-SEED-V221" 2
+
+          # --- STEP B: Upgrade v2.2.1 -> EXACT published v2.2.4 & verify seeded profile persists ---
+          echo "=== STEP B: UPGRADE v2.2.1 -> EXACT v2.2.4 ==="
+          adb install -r /tmp/qa/IranVPN-Android-Universal.apk
+          adb shell dumpsys package org.omnitunnel.vpn | grep -E "versionCode=|versionName=" | head -n 4
+          adb shell am start -n org.omnitunnel.vpn/.MainActivity
+          sleep 7
+          dismiss_popups
+          python3 /tmp/qa/ui.py tap "Profiles"
+          python3 /tmp/qa/ui.py assert-present "QA-SEED-V221" 2
+
+          # --- STEP C: Import open NPVO1 .npvs (BOM + mixed valid SOCKS5 + locked npvs1:) ---
+          echo "=== STEP C: IMPORT OPEN NPVO1 .npvs ==="
+          python3 /tmp/qa/ui.py tap "Add Config"
+          python3 /tmp/qa/ui.py tap "NPV Tunnel" 5
+          python3 /tmp/qa/ui.py tap "Import File"
+          python3 /tmp/qa/ui.py pick-file "qa-open-mixed.npvs"
+          echo "--- NPVO1 Mixed .npvs Report ---"
+          dismiss_report
+
+          # --- STEP D: Reject binary encrypted .npv4 cleanly ---
+          echo "=== STEP D: REJECT BINARY .npv4 ==="
+          python3 /tmp/qa/ui.py tap "Add Config"
+          python3 /tmp/qa/ui.py tap "NPV Tunnel" 5
+          python3 /tmp/qa/ui.py tap "Import File"
+          python3 /tmp/qa/ui.py pick-file "qa-locked.npv4"
+          echo "--- Binary .npv4 Report ---"
+          dismiss_report
+
+          # --- STEP E: Import NPVT1:<base64> multi-URI file ---
+          echo "=== STEP E: IMPORT NPVT1:<base64> FILE ==="
+          python3 /tmp/qa/ui.py tap "Add Config"
+          python3 /tmp/qa/ui.py tap "NPV Tunnel" 5
+          python3 /tmp/qa/ui.py tap "Import File"
+          python3 /tmp/qa/ui.py pick-file "qa-npvt1.txt"
+          echo "--- NPVT1 Base64 Report ---"
+          dismiss_report
+
+          # --- STEP E2: Attempt real Android system Clipboard import via Search field copy ---
+          echo "=== STEP E2: REAL CLIPBOARD IMPORT TEST ==="
+          CLIP_URI="NPVT1:c29ja3M1Oi8vMTAuMC4yLjI6MTgwODMjUUEtQ0xJUC1OUFZU"
+          if python3 /tmp/qa/ui.py tap-opt "Search"; then
+            sleep 0.6
+            python3 /tmp/qa/ui.py tap-opt "Search server"
+            sleep 0.5
+            adb shell input text "$CLIP_URI"
+            sleep 0.5
+            adb shell input keycombination 113 29
+            sleep 0.3
+            adb shell input keycombination 113 31
+            sleep 0.4
+            adb shell input keyevent 111 || true
+            sleep 0.4
+            python3 /tmp/qa/ui.py tap "Add Config"
+            python3 /tmp/qa/ui.py tap "NPV Tunnel" 5
+            python3 /tmp/qa/ui.py tap "Clipboard"
+            sleep 1.2
+            echo "--- Clipboard NPVT1 Report ---"
+            dismiss_report
+          else
+            echo "CLIPBOARD_STEP_SKIPPED: Search icon not located"
+          fi
+
+          # --- STEP F: Force-stop & relaunch -> verify ALL saved profiles persist ---
+          echo "=== STEP F: FORCE-STOP & RELAUNCH PERSISTENCE CHECK ==="
+          adb shell am force-stop org.omnitunnel.vpn
+          sleep 2
+          adb shell am start -n org.omnitunnel.vpn/.MainActivity
+          sleep 7
+          dismiss_popups
+          python3 /tmp/qa/ui.py tap "Profiles"
+          python3 /tmp/qa/ui.py assert-present "QA-SEED-V221" 4
+          python3 /tmp/qa/ui.py assert-present "QA-NPVO1-OK" 4
+          python3 /tmp/qa/ui.py assert-present "QA-NPVT1-SOCKS" 4
+          python3 /tmp/qa/ui.py assert-present "QA-NPVT1-VLESS" 4
+          python3 /tmp/qa/ui.py assert-present "QA-CLIP-NPVT" 4 || echo "NOTE: QA-CLIP-NPVT not present (clipboard copy via Search may not have worked in headless Compose)"
+
+          echo "=== VERIFY UPDATED SETTINGS AND NO CRASH ==="
+          python3 /tmp/qa/ui.py tap "Settings"
+          python3 /tmp/qa/ui.py assert-present "Verified updates" 3
+          ERRS=$(adb logcat -d -s AndroidRuntime:E | grep -i "omnitunnel" || true)
+          echo "ANDROID_RUNTIME_ERRS=$ERRS"
+          test -z "$ERRS"
+          echo "ANDROID_V224_INSTALL_UPGRADE_CONFIG_PERSISTENCE_QA=PASS"
+          EOF
+          chmod +x /tmp/qa/android_qa.sh
+
+      - name: Run Android API 35 exact v2.2.4 fresh install, upgrade, settings & profile persistence QA
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          GITHUB_RUN_ID: ${{ github.run_id }}
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: bash /tmp/qa/android_qa.sh
+  qa-api24-install-and-upgrade:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Enable KVM
+        run: |
+          if [ -e /dev/kvm ]; then
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+            sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          fi
+      - name: Download test APK and baseline and verify architecture and signer
+        run: |
+          mkdir -p /tmp/qa && cd /tmp/qa
+          curl -fSL -o candidate.apk https://github.com/amraliiu88/IranVPN/releases/download/v2.2.4-android-test/IranVPN-Android-Universal-test-v2.2.4.apk
+          echo 'a6de8dfb22b60e210c3e38749f0f2b562ec2c97216d16407e5cb2ebad393dab6  candidate.apk' | sha256sum -c -
+          curl -fSL -o baseline.apk https://github.com/amraliiu88/IranVPN/releases/download/v2.2.1/IranVPN-Android-Universal.apk
+          BT=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          "$BT/aapt" dump badging candidate.apk | tee badging.txt
+          grep -F "sdkVersion:'24'" badging.txt
+          grep -E "native-code:.*'arm64-v8a'.*'armeabi-v7a'.*'x86'.*'x86_64'" badging.txt
+          for apk in candidate.apk baseline.apk; do
+            "$BT/apksigner" verify --verbose --print-certs "$apk" | tee "$apk.signature.txt"
+            grep -F 'ee9e2904a85f3c836a0651c81840510207664aee9a9fb5477ea5094db0e7ae5b' "$apk.signature.txt"
+          done
+          cat > /tmp/qa/api24.sh <<'EOF'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          adb shell getprop ro.build.version.sdk | tr -d '\r' | grep -x 24
+          adb install /tmp/qa/candidate.apk
+          adb shell dumpsys package org.omnitunnel.vpn | grep -E 'versionCode=9( |$)'
+          adb shell am start -W -n org.omnitunnel.vpn/.MainActivity | grep -i 'Status: ok'
+          sleep 5
+          adb shell pidof org.omnitunnel.vpn
+          echo 'API24_FRESH_INSTALL_PASS'
+          adb shell am force-stop org.omnitunnel.vpn
+          adb uninstall org.omnitunnel.vpn  # disposable CI device ONLY
+          adb install /tmp/qa/baseline.apk
+          adb shell pm grant org.omnitunnel.vpn android.permission.CAMERA
+          adb shell dumpsys package org.omnitunnel.vpn | grep -F 'android.permission.CAMERA: granted=true'
+          adb install -r /tmp/qa/candidate.apk
+          adb shell dumpsys package org.omnitunnel.vpn | grep -E 'versionCode=9( |$)'
+          adb shell dumpsys package org.omnitunnel.vpn | grep -F 'android.permission.CAMERA: granted=true'
+          adb shell am start -W -n org.omnitunnel.vpn/.MainActivity | grep -i 'Status: ok'
+          sleep 5
+          adb shell pidof org.omnitunnel.vpn
+          echo 'API24_UPGRADE_PERMISSION_PERSISTENCE_PASS'
+          EOF
+          chmod +x /tmp/qa/api24.sh
+      - name: API 24 clean install and upgrade on disposable emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 24
+          target: google_apis
+          arch: x86
+          profile: Nexus 5
+          disable-animations: true
+          script: bash /tmp/qa/api24.sh
