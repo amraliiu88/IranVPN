@@ -4,7 +4,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
-    <Version>2.2.3</Version>
+    <Version>2.2.4</Version>
     <Product>Iran VPN</Product>
     <Authors>Amirali Jebelli</Authors>
     <Company>Amirali Jebelli</Company>
