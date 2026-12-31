@@ -68,6 +68,9 @@ import org.omnitunnel.core.engine.TunnelPhase
 import org.omnitunnel.core.model.SplitTunnelMode
 import org.omnitunnel.core.model.VpnProfile
 import org.omnitunnel.vpn.state.AppViewModel
+import org.omnitunnel.vpn.update.UpdateRepository
+import org.omnitunnel.vpn.update.UpdateCheckJob
+import org.omnitunnel.vpn.update.UpdatePanel
 import org.omnitunnel.vpn.ui.components.AmbientOledBackdrop
 import org.omnitunnel.vpn.ui.components.FloatingTabItem
 import org.omnitunnel.vpn.ui.components.LiquidGlassTabBar
@@ -129,6 +132,11 @@ class MainActivity : ComponentActivity() {
             val strings = if (prefs.language == "fa") StringsFa else StringsEn
             val layoutDir = if (prefs.language == "fa") LayoutDirection.Rtl else LayoutDirection.Ltr
             val uiScope = rememberCoroutineScope()
+            val updates = remember { UpdateRepository.get(applicationContext) }
+            LaunchedEffect(Unit) {
+                UpdateCheckJob.schedule(applicationContext, updates.settings.value.enabled)
+                updates.check(automatic = true)
+            }
 
             var tab by remember { mutableIntStateOf(0) }
             var showSplash by remember { mutableStateOf(!OmniTunnelApp.splashShownThisProcess) }
@@ -423,7 +431,20 @@ class MainActivity : ComponentActivity() {
                                             },
                                             onLoadApps = vm::loadInstalledApps,
                                             onCopyLogs = copyText,
-                                            onWipeVault = vm::wipeVault
+                                            onWipeVault = vm::wipeVault,
+                                            updatePanel = {
+                                                UpdatePanel(updates, phase == TunnelPhase.DISCONNECTED,
+                                                    onCheck = { uiScope.launch { updates.check(automatic = false) } },
+                                                    onDownload = { uiScope.launch { updates.download() } },
+                                                    onInstall = { uiScope.launch {
+                                                        if (vm.tunnelPhase.value == TunnelPhase.DISCONNECTED) {
+                                                            val intent = updates.installIntent()
+                                                            if (intent != null && vm.tunnelPhase.value == TunnelPhase.DISCONNECTED) {
+                                                                runCatching { startActivity(intent) }.onFailure { Toast.makeText(this@MainActivity, if (strings.isFa) "نصب‌کننده در دسترس نیست" else "Package installer unavailable", Toast.LENGTH_LONG).show() }
+                                                            }
+                                                        }
+                                                    } })
+                                            }
                                         )
                                     }
                                 }
