@@ -9,19 +9,7 @@
 
 Created by [Amirali Jebelli](https://github.com/amraliiu88)
 
-## 🧊 Iran VPN Downloads | دانلود ایران VPN
-
-**Windows/Linux/macOS v2.2.3 pre-release · Android v2.2.1 recommended (device-confirmed)**
-
-**[Windows x64](https://github.com/amraliiu88/IranVPN/releases/download/v2.2.3/IranVPN-Windows-x64-Setup.exe)** · **[Android Universal v2.2.1 (recommended)](https://github.com/amraliiu88/IranVPN/releases/download/v2.2.1/IranVPN-Android-Universal.apk)** · **[Linux amd64](https://github.com/amraliiu88/IranVPN/releases/download/v2.2.3/IranVPN-Linux-amd64.deb)** · **[macOS Apple Silicon](https://github.com/amraliiu88/IranVPN/releases/download/v2.2.3/IranVPN-macOS-arm64.dmg)**
-
-[All 10 v2.2.3 test release assets and architectures](https://github.com/amraliiu88/IranVPN/releases/tag/v2.2.3) · [SHA-256 checksums](https://github.com/amraliiu88/IranVPN/releases/download/v2.2.3/SHA256SUMS-v2.2.3.txt)
-
-<sub>اندروید: نصب نسخهٔ ۲.۲.۳ روی دست‌کم یک دستگاه واقعی ناموفق بود؛ رفع مشکل در حال انجام است. نسخهٔ پیشنهادی ۲.۲.۱ قبلاً روی دستگاه واقعی نصب و متصل شد. اگر نسخهٔ فعلی شما کار می‌کند، آن را حذف نکنید و برای حفظ تنظیمات و کانفیگ‌ها به همان نسخه ادامه دهید. اندروید ممکن است نصب نسخهٔ قدیمی‌تر روی نسخهٔ جدیدتر را نپذیرد. ویندوز x64 نسخهٔ ۲.۲.۳ روی دستگاه واقعی تأیید شد؛ اتصال و نصب بومی Linux/macOS هنوز آزمایش نشده‌اند.</sub>
-
-<sub>Android v2.2.3 failed installation on at least one real device; investigation is underway. Android v2.2.1 was previously confirmed to install and connect on a real device. Keep a working installation and its configurations; do not uninstall to downgrade, because Android may block installing an older APK over a newer version. Windows x64 v2.2.3 installation and operation were confirmed on a real device; controlled SOCKS5 CI passed. Native Linux/macOS runtime testing is pending. [Windows CI](https://github.com/amraliiu88/IranVPN/actions/runs/53049201349/job/164267146477) · [Android emulator CI](https://github.com/amraliiu88/IranVPN/actions/runs/53049031380/job/164266600046)</sub>
-
-## Download | دریافت نسخه پیشنهادی هر سیستم‌عامل
+## Download | دانلود ایران VPN
 
 <a href="https://github.com/amraliiu88/IranVPN/releases/download/v2.2.3/IranVPN-Windows-x64-Setup.exe"><img src="docs/landing/download-windows.svg" width="360" alt="Download Windows x64 v2.2.3 Setup" /></a>
 <a href="https://github.com/amraliiu88/IranVPN/releases/download/v2.2.1/IranVPN-Android-Universal.apk"><img src="docs/landing/download-android.svg" width="360" alt="Download Android Universal v2.2.1 APK" /></a>
@@ -29,39 +17,13 @@ Created by [Amirali Jebelli](https://github.com/amraliiu88)
 <a href="https://github.com/amraliiu88/IranVPN/releases/download/v2.2.3/IranVPN-Linux-amd64.deb"><img src="docs/landing/download-linux.svg" width="360" alt="Download Linux amd64 v2.2.3 DEB" /></a>
 <a href="https://github.com/amraliiu88/IranVPN/releases/download/v2.2.3/IranVPN-macOS-arm64.dmg"><img src="docs/landing/download-macos.svg" width="360" alt="Download macOS Apple Silicon v2.2.3 DMG" /></a>
 
-⚠️ **Android v2.2.3 (TEST ONLY / فقط آزمایشی؛ خطای نصب روی دستگاه واقعی):** [Universal APK](https://github.com/amraliiu88/IranVPN/releases/download/v2.2.3/IranVPN-Android-Universal.apk). **Use v2.2.1 for a new Android install; keep any working existing install and configs. / برای نصب جدید از ۲.۲.۱ استفاده کنید؛ نسخهٔ سالم و کانفیگ‌های فعلی را حذف نکنید.**
+<sub>ویندوز ۲.۲.۳ و اندروید ۲.۲.۱ روی دستگاه واقعی تأیید شده‌اند. نصب اندروید ۲.۲.۳ روی یک دستگاه واقعی ناموفق بود؛ رفع مشکل در حال انجام است. برای حفظ کانفیگ‌های فعلی، نسخهٔ سالم نصب‌شده را حذف یا به‌اجبار به نسخهٔ قدیمی‌تر برنگردانید. Linux/macOS ۲.۲.۳ منتشر شده‌اند ولی تست بومی آن‌ها هنوز انجام نشده است.</sub>
 
-## Previous downloads | نسخه‌های قبلی (fallback)
+<sub>Windows v2.2.3 and Android v2.2.1 were confirmed on real devices. Android v2.2.3 installation failed on a real device; investigation is underway. Keep working installations and their configurations; do not uninstall to downgrade. Linux/macOS v2.2.3 are pre-releases awaiting native-device testing.</sub>
 
-[Windows x64](https://github.com/amraliiu88/IranVPN/releases/download/v2.2.2/IranVPN-Windows-x64-Setup.exe) · [Android Universal](https://github.com/amraliiu88/IranVPN/releases/download/v2.2.2/IranVPN-Android-Universal.apk) · [Linux amd64](https://github.com/amraliiu88/IranVPN/releases/download/v2.2.1/IranVPN-Linux-amd64.deb) · [macOS Apple Silicon](https://github.com/amraliiu88/IranVPN/releases/download/v2.2.1/IranVPN-macOS-arm64.dmg)
-
-<sub>Other architectures, checksums and download information appear below. · سایر معماری‌ها و هش فایل‌ها در جدول پایین.</sub>
+[GitHub Releases · بایگانی نسخه‌ها، معماری‌های دیگر و هش فایل‌ها](https://github.com/amraliiu88/IranVPN/releases)
 
 </div>
-
-> **Pre-release Downloads (`v2.2.2` Android/Windows · `v2.2.1` Linux/macOS):** These are official Iran VPN builds, currently published as **Pre-release** (no release has been promoted to `Latest` beyond `v1.0.3`, and full testing across all protocols/devices is **not** claimed). **`v2.2.2`** focuses on importing **open/unencrypted NPV Tunnel** configs (`NPVO1`/`NPVT1`/`NPVTSUB1`, open `.npvs` JSON, Xray `streamSettings`); **NPV connection on Android is not yet fully verified**, and **locked/encrypted NPV files are not supported**. Fallback: **[`v2.2.1`](https://github.com/amraliiu88/IranVPN/releases/tag/v2.2.1)** (install & connect previously confirmed by Amir on Windows and Android). The fallback Linux and macOS text links point to **`v2.2.1`** assets.
->
-> **توضیح کوتاه فارسی:** لینک‌های زیر فایل‌های رسمی پروژه اما همگی **`Pre-release`** هستند (هیچ ادعایی درباره آزمایش کامل تمام پروتکل‌ها یا دستگاه‌ها وجود ندارد). نسخه **`v2.2.2`** برای اصلاح ورود کانفیگ‌های **باز (غیررمزگذاری‌شده) NPV** منتشر شده؛ **اتصال NPV روی Android هنوز به‌طور کامل تأیید نشده** و **فایل‌های قفل‌شده/رمزگذاری‌شده NPV پشتیبانی نمی‌شوند**. در صورت نیاز می‌توانید از نسخه جایگزین **[`v2.2.1`](https://github.com/amraliiu88/IranVPN/releases/tag/v2.2.1)** (که امیر نصب و اتصال ویندوز و اندروید آن را قبلاً تأیید کرده) استفاده کنید. لینک‌های متنی نسخه قبلی Linux و macOS به **`v2.2.1`** اشاره می‌کنند.
-
----
-
-## Previous Pre-release Downloads (Android & Windows `v2.2.2` · Linux & macOS `v2.2.1`)
-
-| Platform & Arch | Direct Download | Notes |
-| --- | --- | --- |
-| **Android (Universal, API 24+)** | [`IranVPN-Android-Universal.apk`](https://github.com/amraliiu88/IranVPN/releases/download/v2.2.2/IranVPN-Android-Universal.apk) | `v2.2.2` Pre-release · `arm64-v8a`, `armeabi-v7a`, `x86_64`, `x86` · `v1+v2+v3` signed (`versionCode=7`, **Android 7.0–16**, `179 MB`) |
-| **Android (`arm64-v8a`, API 24+)** | [`IranVPN-Android-arm64-v8a.apk`](https://github.com/amraliiu88/IranVPN/releases/download/v2.2.2/IranVPN-Android-arm64-v8a.apk) | `v2.2.2` Pre-release · Modern 64-bit phones · `v1+v2+v3` signed (`versionCode=7`, `61 MB`) |
-| **Android (`armeabi-v7a`, API 24+)** | [`IranVPN-Android-armeabi-v7a.apk`](https://github.com/amraliiu88/IranVPN/releases/download/v2.2.2/IranVPN-Android-armeabi-v7a.apk) | `v2.2.2` Pre-release · Older 32-bit phones · `v1+v2+v3` signed (`versionCode=7`, `47 MB`) |
-| **Windows `x64` (most PCs)** | [`IranVPN-Windows-x64-Setup.exe`](https://github.com/amraliiu88/IranVPN/releases/download/v2.2.2/IranVPN-Windows-x64-Setup.exe) | `v2.2.2` Pre-release · Pure `PE32+ x86-64` NSIS installer (zero `msiexec`, offline engines + `Wintun 0.14.1` + optional `TAP/DCO`) |
-| **Windows `ARM64`** | [`IranVPN-Windows-ARM64-Setup.exe`](https://github.com/amraliiu88/IranVPN/releases/download/v2.2.2/IranVPN-Windows-ARM64-Setup.exe) | `v2.2.2` Pre-release · Pure `Aarch64` (`openconnect.exe` optional fallback runs via Win11 x64 emulation) |
-| **Windows `x86` (32-bit OS only)** | [`IranVPN-Windows-x86-Setup.exe`](https://github.com/amraliiu88/IranVPN/releases/download/v2.2.2/IranVPN-Windows-x86-Setup.exe) | `v2.2.2` Pre-release · Pure `PE32 Intel 80386`; blocks running on 64-bit Windows |
-| **Linux `amd64`** | [`IranVPN-Linux-amd64.deb`](https://github.com/amraliiu88/IranVPN/releases/download/v2.2.1/IranVPN-Linux-amd64.deb) | `v2.2.1` Pre-release (previous Linux asset) · Debian/Ubuntu `x86_64` |
-| **Linux `arm64`** | [`IranVPN-Linux-arm64.deb`](https://github.com/amraliiu88/IranVPN/releases/download/v2.2.1/IranVPN-Linux-arm64.deb) | `v2.2.1` Pre-release (previous Linux asset) · Debian/Ubuntu `aarch64` |
-| **macOS Apple Silicon (`arm64`)** | [`IranVPN-macOS-arm64.dmg`](https://github.com/amraliiu88/IranVPN/releases/download/v2.2.1/IranVPN-macOS-arm64.dmg) | `v2.2.1` Pre-release (previous macOS asset) · ISO9660/RockRidge/Joliet `.dmg` |
-| **macOS Intel (`x64`)** | [`IranVPN-macOS-x64.dmg`](https://github.com/amraliiu88/IranVPN/releases/download/v2.2.1/IranVPN-macOS-x64.dmg) | `v2.2.1` Pre-release (previous macOS asset) · Intel `x86_64` `.dmg` |
-| **Checksums** | [`SHA256SUMS-v2.2.2.txt`](https://github.com/amraliiu88/IranVPN/releases/download/v2.2.2/SHA256SUMS-v2.2.2.txt) · [`SHA256SUMS-v2.2.1.txt`](https://github.com/amraliiu88/IranVPN/releases/download/v2.2.1/SHA256SUMS-v2.2.1.txt) | SHA-256 checksums for `v2.2.2` (Android/Windows) and `v2.2.1` (Linux/macOS + Android/Windows fallback) |
-
-<sub>Fallback release: [`v2.2.1` Pre-release](https://github.com/amraliiu88/IranVPN/releases/tag/v2.2.1) (includes Windows & Android builds previously confirmed to install and connect by Amir).</sub>
 
 ---
 
@@ -85,22 +47,22 @@ Created by [Amirali Jebelli](https://github.com/amraliiu88)
 - See **[THIRD_PARTY_ENGINES.md](THIRD_PARTY_ENGINES.md)** for upstream versions, licenses, and SHA-256 digests, and **[docs/TEST_REPORT_V2.md](docs/TEST_REPORT_V2.md)** for desktop `v2.0.0` test results.
 
 ### Installation
-- **Android (7.0+):** Open `IranVPN-Android-arm64-v8a.apk` (`61 MB`, modern 64-bit), `IranVPN-Android-armeabi-v7a.apk` (`47 MB`, older 32-bit), or `IranVPN-Android-Universal.apk` (`179 MB`, Universal) to install/upgrade cleanly without losing configs.
+- **Android (7.0+):** Use the Universal APK from the Android button above for a new install. Keep an existing working version and its configurations; Android may reject a downgrade.
 - **Windows:** Match your PC architecture (`IranVPN-Windows-x64-Setup.exe` for standard 64-bit PCs). Installs to `C:\Program Files\IranVPN\` with configs in `data\`, zero CMD windows, and writes `data\install-report.txt`. *(Unsigned installer: click "More info → Run anyway" if SmartScreen prompts.)*
 - **Linux (Ubuntu/Debian):** `sudo apt install ./IranVPN-Linux-amd64.deb` (or `arm64`) — then launch **Iran VPN** from Applications.
 - **macOS:** Open the matching `.dmg`, drag **`Iran VPN.app`** to `/Applications`, then run once: `xattr -dr com.apple.quarantine "/Applications/Iran VPN.app"` (not Apple-notarized).
 
 ### Build from Source
-- **Android** (JDK 21, Gradle 8.8+, Android SDK 35): extract [`android-native-libs-v1.0.0.tar.gz`](https://github.com/amraliiu88/IranVPN/releases/download/v2.0.0/android-native-libs-v1.0.0.tar.gz) into repo root, then run `gradle :core-model:test :core-engine:testDebugUnitTest :app:assembleRelease`.
+- **Android** (JDK 21, Gradle 8.8+, Android SDK 35): extract `android-native-libs-v1.0.0.tar.gz` (available in the v2.0.0 release archive) into repo root, then run `gradle :core-model:test :core-engine:testDebugUnitTest :app:assembleRelease`.
 - **Desktop `v2.0.0` (`desktop-v2/`):** `dotnet test desktop-v2/tests/IranVPN.Tests/IranVPN.Tests.csproj` and `python3 desktop-v2/installer/package_v2_all.py all` (requires NSIS `makensis`, `dpkg-deb`, `xorriso`, and official upstream engines cached under `.cache-engines/desktop/`).
 
 ---
 
 ## معرفی فارسی
 
-دکمهٔ پیشنهادی اندروید **`v2.2.1`** و نسخهٔ ویندوز/لینوکس/مک **`v2.2.3`** در بالای صفحه قرار دارند؛ لینک‌ها و جدول نسخه‌های قبلی حفظ شده‌اند: **`v2.2.2` برای Android و Windows** (اصلاح ورود کانفیگ‌های باز NPV) و **`v2.2.1` برای Linux و macOS**.
+برای دانلود، از چهار دکمهٔ مشخص بالای صفحه استفاده کنید. نسخه‌های فعلی در وضعیت Pre-release هستند؛ نصب و عملکرد ویندوز ۲.۲.۳ و اندروید ۲.۲.۱ روی دستگاه واقعی تأیید شده‌اند. نسخه‌های دیگر در بخش Releases نگهداری می‌شوند.
 
-> **توضیح مهم و صادقانه:** تمام لینک‌های فعلی **`Pre-release`** هستند و هیچ ادعایی درباره آزمایش کامل تمام پروتکل‌ها یا دستگاه‌ها وجود ندارد (`v1.0.3` همچنان `Latest` باقی مانده است). **اتصال NPV روی Android هنوز به‌طور کامل تأیید نشده** و **فایل‌های قفل‌شده/رمزگذاری‌شده NPV پشتیبانی نمی‌شوند**. نسخه **[`v2.2.1`](https://github.com/amraliiu88/IranVPN/releases/tag/v2.2.1)** (که امیر نصب و اتصال ویندوز و اندروید آن را قبلاً تأیید کرده) به‌عنوان گزینه جایگزین در دسترس است. سوابق فنی بازنویسی `v2.0.0` ([docs/TEST_REPORT_V2.md](docs/TEST_REPORT_V2.md)) و اندروید `v2.1.0` ([docs/ANDROID_TEST_REPORT_V2.1.md](docs/ANDROID_TEST_REPORT_V2.1.md)) برای مراجعه حفظ شده‌اند.
+> **محدودیت‌های پروتکل:** اتصال NPV روی Android هنوز به‌طور کامل تأیید نشده و فایل‌های قفل‌شده یا رمزگذاری‌شده NPV پشتیبانی نمی‌شوند. نسخهٔ ۲.۲.۲ برای اصلاح ورود کانفیگ‌های باز NPV منتشر شد؛ نصب و اتصال نسخهٔ ۲.۲.۳ اندروید روی دستگاه کاربر تأیید نشده است. سوابق فنی بازنویسی ۲.۰.۰ ([گزارش دسکتاپ](docs/TEST_REPORT_V2.md)) و اندروید ۲.۱.۰ ([گزارش اندروید](docs/ANDROID_TEST_REPORT_V2.1.md)) برای مراجعه حفظ شده‌اند.
 
 ### علت باقی ماندن خطای `1603` در دفعات قبل و رفع ریشه‌ای در `v2.0.0`
 - دکمه‌های قبلی `README.md` به `releases/latest/download/IranVPN-Windows-Setup.exe` اشاره می‌کردند که همچنان فایل قدیمی **`v1.0.3`** (دارای خطای `IsWow64Process2` و `msiexec 1603`) را دانلود می‌کرد.
