@@ -1,0 +1,95 @@
+name: Exact published v2.2.5 POSIX package smoke (no build/no publish)
+on:
+  push:
+    branches: [qa/v225-posix-smoke]
+    paths: ['.github/workflows/v225-posix-smoke.yml']
+permissions:
+  contents: read
+jobs:
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: amd64
+            sha: 2d4c5c414af1ecbc1cecd11a360b76df735238412d921a0c34136011b740f840
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+            sha: 8d7b3973a460032b88637b0a9fca91173f53d051c5dfd5ad5749e2c27a411adb
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 12
+    steps:
+      - name: Download and verify package, inspect native executable and launch isolated GUI
+        env:
+          ARCH: ${{ matrix.arch }}
+          SHA: ${{ matrix.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          file="IranVPN-Linux-$ARCH.deb"
+          curl --fail --location --retry 2 --proto '=https' --proto-redir '=https' -o "$file" "https://github.com/amraliiu88/IranVPN/releases/download/v2.2.5/$file"
+          printf '%s  %s\n' "$SHA" "$file" | sha256sum -c -
+          test "$(dpkg-deb -f "$file" Architecture)" = "$ARCH"
+          test "$(dpkg-deb -f "$file" Version)" = '2.2.5'
+          test "$(dpkg --print-architecture)" = "$ARCH"
+          dpkg-deb -x "$file" pkg
+          mkdir -p isolated-home data config
+          export HOME="$PWD/isolated-home" XDG_DATA_HOME="$PWD/data" XDG_CONFIG_HOME="$PWD/config"
+          cd pkg/opt/iranvpn
+          ./IranVPN --version | tee "$RUNNER_TEMP/version.txt"
+          grep -F 'Iran VPN v2.2.5' "$RUNNER_TEMP/version.txt"
+          if command -v xvfb-run >/dev/null; then
+            set +e
+            timeout 20s xvfb-run -a ./IranVPN > "$RUNNER_TEMP/gui.log" 2>&1
+            rc=$?
+            set -e
+            cat "$RUNNER_TEMP/gui.log"
+            test "$rc" = 124
+            echo 'NATIVE_GUI_20S=PASS'
+          else
+            echo 'NATIVE_GUI_20S=NOT_TESTED_no_xvfb'
+          fi
+          echo 'LINUX_NATIVE_PACKAGE_SMOKE=PASS'
+  macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+            machine: arm64
+            sha: 452c4bf47ce4cef8f18ff8c3ab939f2deb7d06c36e1a0e773bc6a15965a55f2d
+          - runner: macos-15-intel
+            arch: x64
+            machine: x86_64
+            sha: 599ce65ac4a21238b71980fe7bec545b59a2c70c130ce5b4f61acccf462233f7
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - name: Verify exact DMG and native version without bypassing OS security
+        env:
+          ARCH: ${{ matrix.arch }}
+          MACHINE: ${{ matrix.machine }}
+          SHA: ${{ matrix.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          file="IranVPN-macOS-$ARCH.dmg"
+          curl --fail --location --retry 2 --proto '=https' --proto-redir '=https' -o "$file" "https://github.com/amraliiu88/IranVPN/releases/download/v2.2.5/$file"
+          printf '%s  %s\n' "$SHA" "$file" | shasum -a 256 -c -
+          test "$(uname -m)" = "$MACHINE"
+          mkdir -p mount isolated-home
+          hdiutil attach -readonly -nobrowse -mountpoint "$PWD/mount" "$file"
+          trap 'hdiutil detach "$RUNNER_TEMP/mount"' EXIT
+          app="$PWD/mount/Iran VPN.app"
+          test -f "$app/Contents/MacOS/IranVPN"
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist")" = '2.2.5'
+          file "$app/Contents/MacOS/IranVPN"
+          file "$app/Contents/MacOS/IranVPN" | grep -F "$MACHINE"
+          if codesign --verify --deep --strict "$app"; then echo 'MAC_CODESIGN=PASS'; else echo 'MAC_CODESIGN=UNVERIFIED'; fi
+          HOME="$PWD/isolated-home" "$app/Contents/MacOS/IranVPN" --version | tee "$RUNNER_TEMP/version.txt"
+          grep -F 'Iran VPN v2.2.5' "$RUNNER_TEMP/version.txt"
+          echo 'MAC_NATIVE_VERSION_SMOKE=PASS'
