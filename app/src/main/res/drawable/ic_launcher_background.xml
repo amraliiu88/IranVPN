@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Base pearl frosted glass gradient matching the Liquid Glass tile -->
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="315"
+                android:startColor="#FCFDFE"
+                android:centerColor="#F4F7FB"
+                android:endColor="#E7EEF6"
+                android:type="linear" />
+        </shape>
+    </item>
+    <!-- Whisper-soft emerald caustic glow (upper-left) -->
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:centerX="0.22"
+                android:centerY="0.18"
+                android:gradientRadius="65%p"
+                android:startColor="#1E10C97A"
+                android:endColor="#0010C97A"
+                android:type="radial" />
+        </shape>
+    </item>
+    <!-- Whisper-soft ruby caustic glow (lower-right) -->
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:centerX="0.80"
+                android:centerY="0.84"
+                android:gradientRadius="65%p"
+                android:startColor="#18E83644"
+                android:endColor="#00E83644"
+                android:type="radial" />
+        </shape>
+    </item>
+</layer-list>

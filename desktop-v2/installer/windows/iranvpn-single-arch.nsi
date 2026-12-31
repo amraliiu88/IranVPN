@@ -1,4 +1,4 @@
-; Iran VPN v2.2.2 — Pure Single-Architecture Graphical Windows Installer
+; Iran VPN v2.2.3 — Pure Single-Architecture Graphical Windows Installer
 ; Zero CMD window, zero browser UI, ZERO msiexec 1603!
 ; Built separately for x64, arm64, and x86 so a 32-bit binary can NEVER be placed on 64-bit Windows.
 
@@ -10,7 +10,7 @@ Unicode True
 !define APP_NAME "Iran VPN"
 !define APP_DIR "IranVPN"
 !define APP_EXE "IranVPN.exe"
-!define APP_VER "2.2.2"
+!define APP_VER "2.2.3"
 !define APP_PUBLISHER "Amirali Jebelli"
 !define APP_URL "https://github.com/amraliiu88/IranVPN"
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\IranVPN"
