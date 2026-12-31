@@ -12,14 +12,14 @@ Created by [Amirali Jebelli](https://github.com/amraliiu88)
 ## Download | دانلود ایران VPN
 
 <a href="https://github.com/amraliiu88/IranVPN/releases/download/v2.2.3/IranVPN-Windows-x64-Setup.exe"><img src="docs/landing/download-windows.svg" width="360" alt="Download Windows x64 v2.2.3 Setup" /></a>
-<a href="https://github.com/amraliiu88/IranVPN/releases/download/v2.2.1/IranVPN-Android-Universal.apk"><img src="docs/landing/download-android.svg" width="360" alt="Download Android Universal v2.2.1 APK" /></a>
+<a href="https://github.com/amraliiu88/IranVPN/releases/download/v2.2.4-android-test/IranVPN-Android-Universal-test-v2.2.4.apk"><img src="docs/landing/download-android.svg" width="360" alt="Download Android v2.2.4 · Universal · TEST" /></a>
 <br />
 <a href="https://github.com/amraliiu88/IranVPN/releases/download/v2.2.3/IranVPN-Linux-amd64.deb"><img src="docs/landing/download-linux.svg" width="360" alt="Download Linux amd64 v2.2.3 DEB" /></a>
 <a href="https://github.com/amraliiu88/IranVPN/releases/download/v2.2.3/IranVPN-macOS-arm64.dmg"><img src="docs/landing/download-macos.svg" width="360" alt="Download macOS Apple Silicon v2.2.3 DMG" /></a>
 
-<sub>ویندوز ۲.۲.۳ و اندروید ۲.۲.۱ روی دستگاه واقعی تأیید شده‌اند. نصب اندروید ۲.۲.۳ روی یک دستگاه واقعی ناموفق بود؛ رفع مشکل در حال انجام است. برای حفظ کانفیگ‌های فعلی، نسخهٔ سالم نصب‌شده را حذف یا به‌اجبار به نسخهٔ قدیمی‌تر برنگردانید. Linux/macOS ۲.۲.۳ منتشر شده‌اند ولی تست بومی آن‌ها هنوز انجام نشده است.</sub>
+<sub>اندروید ۲.۲.۴ نسخهٔ آزمایشیِ تشخیص خطای نصب است؛ تأیید نصب روی دستگاه واقعی هنوز در انتظار است. برای حفظ کانفیگ‌ها نسخهٔ سالم نصب‌شده را حذف نکنید. ویندوز ۲.۲.۳ روی دستگاه واقعی تأیید شده؛ Linux/macOS ۲.۲.۳ هنوز تست بومی نشده‌اند.</sub>
 
-<sub>Windows v2.2.3 and Android v2.2.1 were confirmed on real devices. Android v2.2.3 installation failed on a real device; investigation is underway. Keep working installations and their configurations; do not uninstall to downgrade. Linux/macOS v2.2.3 are pre-releases awaiting native-device testing.</sub>
+<sub>Android v2.2.4 is a diagnostic TEST pre-release; real-device installation validation is pending. Keep working installations and their configurations, and do not uninstall to downgrade. Windows v2.2.3 was confirmed on a real device; native Linux/macOS testing remains pending.</sub>
 
 [GitHub Releases · بایگانی نسخه‌ها، معماری‌های دیگر و هش فایل‌ها](https://github.com/amraliiu88/IranVPN/releases)
 
@@ -47,7 +47,7 @@ Created by [Amirali Jebelli](https://github.com/amraliiu88)
 - See **[THIRD_PARTY_ENGINES.md](THIRD_PARTY_ENGINES.md)** for upstream versions, licenses, and SHA-256 digests, and **[docs/TEST_REPORT_V2.md](docs/TEST_REPORT_V2.md)** for desktop `v2.0.0` test results.
 
 ### Installation
-- **Android (7.0+):** Use the Universal APK from the Android button above for a new install. Keep an existing working version and its configurations; Android may reject a downgrade.
+- **Android (7.0+):** The Universal APK from the Android button above is a diagnostic test release; installation validation on real devices is pending. Keep an existing working version and its configurations; Android may reject a downgrade.
 - **Windows:** Match your PC architecture (`IranVPN-Windows-x64-Setup.exe` for standard 64-bit PCs). Installs to `C:\Program Files\IranVPN\` with configs in `data\`, zero CMD windows, and writes `data\install-report.txt`. *(Unsigned installer: click "More info → Run anyway" if SmartScreen prompts.)*
 - **Linux (Ubuntu/Debian):** `sudo apt install ./IranVPN-Linux-amd64.deb` (or `arm64`) — then launch **Iran VPN** from Applications.
 - **macOS:** Open the matching `.dmg`, drag **`Iran VPN.app`** to `/Applications`, then run once: `xattr -dr com.apple.quarantine "/Applications/Iran VPN.app"` (not Apple-notarized).
@@ -60,7 +60,7 @@ Created by [Amirali Jebelli](https://github.com/amraliiu88)
 
 ## معرفی فارسی
 
-برای دانلود، از چهار دکمهٔ مشخص بالای صفحه استفاده کنید. نسخه‌های فعلی در وضعیت Pre-release هستند؛ نصب و عملکرد ویندوز ۲.۲.۳ و اندروید ۲.۲.۱ روی دستگاه واقعی تأیید شده‌اند. نسخه‌های دیگر در بخش Releases نگهداری می‌شوند.
+برای دانلود، از چهار دکمهٔ مشخص بالای صفحه استفاده کنید. نسخه‌های فعلی در وضعیت Pre-release هستند؛ ویندوز ۲.۲.۳ روی دستگاه واقعی تأیید شده است. اندروید ۲.۲.۴ برای تشخیص خطای نصب به‌صورت آزمایشی منتشر شده و هنوز روی دستگاه واقعی تأیید نشده است. نسخه‌های دیگر در بخش Releases نگهداری می‌شوند.
 
 > **محدودیت‌های پروتکل:** اتصال NPV روی Android هنوز به‌طور کامل تأیید نشده و فایل‌های قفل‌شده یا رمزگذاری‌شده NPV پشتیبانی نمی‌شوند. نسخهٔ ۲.۲.۲ برای اصلاح ورود کانفیگ‌های باز NPV منتشر شد؛ نصب و اتصال نسخهٔ ۲.۲.۳ اندروید روی دستگاه کاربر تأیید نشده است. سوابق فنی بازنویسی ۲.۰.۰ ([گزارش دسکتاپ](docs/TEST_REPORT_V2.md)) و اندروید ۲.۱.۰ ([گزارش اندروید](docs/ANDROID_TEST_REPORT_V2.1.md)) برای مراجعه حفظ شده‌اند.
 
