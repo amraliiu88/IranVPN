@@ -6,8 +6,8 @@ namespace IranVPN.Core.Domain;
 public static class AppMeta
 {
     public const string Name = "Iran VPN";
-    public const string Version = "2.2.4";
-    public const int UpdateVersionCode = 9;
+    public const string Version = "2.2.5";
+    public const int UpdateVersionCode = 10;
     public const bool IsPrerelease = true;
     public const string SingBoxVersion = "1.14.11";
     public const string XrayVersion = "26.12.22";
@@ -227,6 +227,7 @@ public sealed class AppPreferences
     public string Language { get; set; } = "en";
     public string ThemeMode { get; set; } = "dark"; // dark (OLED #000000) | light
     public bool MatteLowPowerMode { get; set; }
+    public bool ReduceMotion { get; set; }
     public bool FullTunnelMode { get; set; } = true;
     public bool UseTunWhenElevated { get; set; } = true;
     public bool KillSwitchHold { get; set; } = true;

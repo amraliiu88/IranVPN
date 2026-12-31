@@ -1,6 +1,8 @@
 package org.omnitunnel.vpn.ui.screens
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -53,6 +55,7 @@ import org.omnitunnel.vpn.ui.components.ProtocolFamilyIcon
 import org.omnitunnel.vpn.ui.i18n.LocalAppStrings
 import org.omnitunnel.vpn.ui.theme.AmberWarn
 import org.omnitunnel.vpn.ui.theme.CrimsonError
+import org.omnitunnel.vpn.ui.theme.LocalGlassConfig
 
 /**
  * Two-step config creation flow opened exclusively by the `+` button:
@@ -69,6 +72,7 @@ fun AddConfigDialog(
     onDismiss: () -> Unit
 ) {
     val s = LocalAppStrings.current
+    val reduceMotion = LocalGlassConfig.current.reduceMotion
     var selectedFamily by remember { mutableStateOf<ProtocolFamily?>(null) }
     var selectedSubProtocol by remember { mutableStateOf<ProtocolType?>(null) }
 
@@ -97,7 +101,13 @@ fun AddConfigDialog(
         text = {
             AnimatedContent(
                 targetState = selectedFamily,
-                transitionSpec = { fadeIn() togetherWith fadeOut() },
+                transitionSpec = {
+                    if (reduceMotion) fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                    else {
+                        val direction = (if (targetState != null) 1 else -1) * (if (s.isFa) -1 else 1)
+                        (fadeIn(tween(170)) + slideInHorizontally(tween(190)) { it * direction / 12 }) togetherWith fadeOut(tween(110))
+                    }
+                },
                 label = "addConfigStep"
             ) { family ->
                 if (family == null) {

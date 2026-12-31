@@ -130,6 +130,11 @@ fun SettingsScreen(
                     if (s.isFa) "کاهش انیمیشن‌ها" else "Reduce Animations",
                     prefs.reduceMotion
                 ) { v -> onUpdatePrefs { it.copy(reduceMotion = v) } }
+                Text(
+                    if (s.isFa) "تنظیم کاهش انیمیشن سیستم و حالت کم‌مصرف نیز رعایت می‌شود." else "System animation settings and low-power mode are respected too.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
 

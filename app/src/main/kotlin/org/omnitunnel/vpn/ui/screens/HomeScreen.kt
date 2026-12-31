@@ -2,11 +2,10 @@ package org.omnitunnel.vpn.ui.screens
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -90,6 +89,7 @@ import org.omnitunnel.vpn.ui.theme.GlassBlueConnecting
 import org.omnitunnel.vpn.ui.theme.GlassGrayDisconnected
 import org.omnitunnel.vpn.ui.theme.GlassGreenConnected
 import org.omnitunnel.vpn.ui.theme.LocalGlassConfig
+import org.omnitunnel.vpn.ui.theme.MotionPolicy
 import java.util.Locale
 
 /**
@@ -131,18 +131,21 @@ fun HomeScreen(
             TunnelPhase.ERROR -> CrimsonError
             else -> GlassGrayDisconnected
         },
-        animationSpec = if (glassCfg.reduceMotion) tween(0) else spring(stiffness = Spring.StiffnessLow),
+        animationSpec = tween(MotionPolicy.duration(!glassCfg.reduceMotion, 210)),
         label = "statusColor"
     )
 
     val isConnecting = phase == TunnelPhase.CONNECTING || phase == TunnelPhase.PREPARING ||
         phase == TunnelPhase.RECONNECTING || phase == TunnelPhase.FAILOVER_SWITCHING
-    val pulse = rememberInfiniteTransition(label = "connectPulse")
-    val pulseScale by pulse.animateFloat(
-        initialValue = 1f,
-        targetValue = if (!glassCfg.reduceMotion && !glassCfg.matteLowPowerMode && isConnecting) 1.07f else 1f,
-        animationSpec = infiniteRepeatable(tween(950), RepeatMode.Reverse),
-        label = "pulseScale"
+    // A finite state-derived response. No steady-state pulse loop or fake progress.
+    val haloScale by animateFloatAsState(
+        targetValue = if (glassCfg.reduceMotion) 1f else when {
+            isConnecting -> 1.055f
+            phase == TunnelPhase.CONNECTED -> 1.025f
+            else -> 1f
+        },
+        animationSpec = tween(MotionPolicy.duration(!glassCfg.reduceMotion, 220)),
+        label = "connectionHalo"
     )
 
     val statusText = when (phase) {
@@ -201,13 +204,6 @@ fun HomeScreen(
             else -> 142.dp
         }
         val uriHandler = LocalUriHandler.current
-
-        val arcAngle by pulse.animateFloat(
-            initialValue = 0f,
-            targetValue = if (!glassCfg.reduceMotion && !glassCfg.matteLowPowerMode && isConnecting) 360f else 0f,
-            animationSpec = infiniteRepeatable(tween(1400, easing = androidx.compose.animation.core.LinearEasing), RepeatMode.Restart),
-            label = "connectArc"
-        )
 
         val headerBlock: @Composable () -> Unit = {
             Row(
@@ -270,7 +266,7 @@ fun HomeScreen(
                             Box(
                                 modifier = Modifier
                                     .size(orbOuter - 6.dp)
-                                    .scale(pulseScale)
+                                    .scale(haloScale)
                                     .clip(CircleShape)
                                     .background(
                                         Brush.radialGradient(
@@ -281,6 +277,13 @@ fun HomeScreen(
                             )
                         }
                         if (isConnecting && !glassCfg.reduceMotion && !glassCfg.matteLowPowerMode) {
+                            // Only a genuine connecting state owns an indeterminate arc; disposal stops it.
+                            val arc = rememberInfiniteTransition(label = "connectArc")
+                            val arcAngle by arc.animateFloat(
+                                initialValue = 0f, targetValue = 360f,
+                                animationSpec = infiniteRepeatable(tween(1450, easing = androidx.compose.animation.core.LinearEasing), RepeatMode.Restart),
+                                label = "connectingAngle"
+                            )
                             androidx.compose.foundation.Canvas(modifier = Modifier.size(orbOuter - 14.dp)) {
                                 drawArc(
                                     color = statusColor,
