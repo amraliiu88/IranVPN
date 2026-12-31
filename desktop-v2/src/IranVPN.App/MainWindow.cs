@@ -19,7 +19,7 @@ using IranVPN.Platform;
 
 namespace IranVPN.App;
 
-public sealed class MainWindow : Window
+public sealed partial class MainWindow : Window
 {
     private readonly VaultStore _vault;
     private readonly QuotaTracker _quota;
@@ -128,6 +128,7 @@ public sealed class MainWindow : Window
 
         BuildRootLayers();
         BuildShell();
+        InitUpdater();
 
         SizeChanged += (_, _) => ApplyResponsiveLayout();
         Closing += async (_, _) =>
@@ -1713,6 +1714,8 @@ public sealed class MainWindow : Window
         var p = _vault.Data.Preferences;
         var sp = new StackPanel { Spacing = 10, Margin = new Thickness(20, 16, 20, 20) };
         sp.Children.Add(new TextBlock { Text = $"{S.TabSettings} · v{AppMeta.Version}", FontSize = 20, FontWeight = FontWeight.Bold, Foreground = FgBrush });
+
+        sp.Children.Add(BuildUpdaterCard());
 
         // Language & Theme
         var langRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };

@@ -1,0 +1,17 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using IranVPN.Core.Updates;
+using Xunit;
+namespace IranVPN.Tests;
+public sealed class UpdateTests
+{
+    private static byte[] Manifest(string repo=UpdateClient.Repo,string v="2.2.5",int code=10,string arch="x64",string name="IranVPN-Windows-x64-Setup.exe",long size=123,string? hash=null,string? commit=null)=>JsonSerializer.SerializeToUtf8Bytes(new{schema=1,repository=repo,version=v,versionCode=code,prerelease=true,commit=commit??new string('a',40),assets=new[]{new{platform="windows",arch,name,size,sha256=hash??new string('b',64)}}});
+    private static UpdateManifest Verify(RSA rsa,byte[] raw,string tag="v2.2.5",bool pre=true,byte[]? signature=null)=>UpdateClient.VerifyManifest(raw,signature??rsa.SignData(raw,HashAlgorithmName.SHA256,RSASignaturePadding.Pkcs1),Convert.ToBase64String(rsa.ExportSubjectPublicKeyInfo()),tag,pre,"2.2.4",9,"windows","x64");
+    [Fact] public void TrustedManifestSelectsExactArchitecture(){using var rsa=RSA.Create(3072);var m=Verify(rsa,Manifest());Assert.Equal("2.2.5",m.Version);Assert.Equal(123,m.Asset.Size);Assert.Equal("IranVPN-Windows-x64-Setup.exe",m.Asset.Name);}
+    [Fact] public void RejectTamperedAndWrongKey(){using var rsa=RSA.Create(3072);using var other=RSA.Create(3072);var raw=Manifest();var sig=rsa.SignData(raw,HashAlgorithmName.SHA256,RSASignaturePadding.Pkcs1);Assert.Throws<InvalidDataException>(()=>Verify(rsa,Manifest(size:124),signature:sig));Assert.Throws<InvalidDataException>(()=>Verify(other,raw,signature:sig));}
+    [Fact] public void RejectWrongTargetVersionAndIdentifier(){using var rsa=RSA.Create(3072);foreach(var data in new[]{Manifest(repo:"other/repo"),Manifest(v:"2.2.3",code:8),Manifest(code:9),Manifest(arch:"arm64"),Manifest(name:"../evil.exe"),Manifest(size:0),Manifest(hash:"garbage"),Manifest(commit:"wrong")})Assert.Throws<InvalidDataException>(()=>Verify(rsa,data));Assert.Throws<InvalidDataException>(()=>Verify(rsa,Manifest(),tag:"v2.2.4"));Assert.Throws<InvalidDataException>(()=>Verify(rsa,Manifest(),pre:false));}
+    [Theory][InlineData("https://release-assets.githubusercontent.com/asset",true)][InlineData("https://objects.githubusercontent.com/a",true)][InlineData("http://release-assets.githubusercontent.com/a",false)][InlineData("https://release-assets.githubusercontent.com.evil.test/a",false)][InlineData("https://user@release-assets.githubusercontent.com/a",false)][InlineData("https://release-assets.githubusercontent.com:444/a",false)]public void RedirectAllowlist(string uri,bool allowed)=>Assert.Equal(allowed,UpdateClient.AllowedRedirect(new Uri(uri)));
+    [Fact] public async Task RejectWrongFileHashAndSize(){var path=Path.GetTempFileName();try{byte[] data=Encoding.UTF8.GetBytes("fixture");await File.WriteAllBytesAsync(path,data);string hash=Convert.ToHexString(SHA256.HashData(data));var a=new UpdateAsset("windows","x64","IranVPN-Windows-x64-Setup.exe",data.Length,hash);Assert.True(await UpdateClient.VerifyFile(path,a,CancellationToken.None));Assert.False(await UpdateClient.VerifyFile(path,a with{Size=data.Length+1},CancellationToken.None));Assert.False(await UpdateClient.VerifyFile(path,a with{Sha256=new string('0',64)},CancellationToken.None));}finally{File.Delete(path);}}
+    [Theory][InlineData("2.2.4",true)][InlineData("02.2.4",false)][InlineData("2.2.4+metadata",false)][InlineData("2.2.4-beta",false)]public void StrictReleaseTag(string version,bool ok)=>Assert.Equal(ok,UpdateClient.ParseVersion(version,out _));
+}
