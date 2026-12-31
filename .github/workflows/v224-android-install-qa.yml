@@ -277,7 +277,18 @@ jobs:
           (d / "qa-locked.npv4").write_bytes(bytes([0x00,0x01,0x02,0xFF,0xFE,0x10,0x00,0x4E,0x50,0x56,0x34]))
           PY
 
-          adb push /tmp/qa/files/. /sdcard/Download/
+          # Wait for the freshly booted disposable emulator's FUSE/media storage.
+          adb shell input keyevent 82 || true
+          sleep 15
+          uploaded=0
+          for attempt in 1 2 3 4 5 6; do
+            if adb shell mkdir -p /sdcard/Download && adb push /tmp/qa/files/. /sdcard/Download/; then
+              uploaded=1; break
+            fi
+            echo "Waiting for emulator shared storage (attempt $attempt)"
+            sleep 8
+          done
+          test "$uploaded" = 1
           for f in qa-seed-v221.txt qa-open-mixed.npvs qa-npvt1.txt qa-locked.npv4; do
             adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d "file:///sdcard/Download/$f" >/dev/null
           done
