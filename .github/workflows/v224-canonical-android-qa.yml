@@ -309,6 +309,27 @@ jobs:
             sleep 0.8
           }
 
+          # Be explicit about UI readiness on a cold emulator; never turn a missing screen into a pass.
+          open_settings_when_ready() {
+            for attempt in 1 2 3 4 5 6 7 8; do
+              adb shell input keyevent KEYCODE_WAKEUP || true
+              adb shell wm dismiss-keyguard || true
+              dismiss_popups
+              if python3 /tmp/qa/ui.py tap "Settings"; then return 0; fi
+              python3 /tmp/qa/ui.py dump || true
+              adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | tail -2 || true
+              if ! adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | grep -q 'org.omnitunnel.vpn'; then
+                adb shell am start -W -n org.omnitunnel.vpn/.MainActivity || true
+              fi
+              sleep 4
+            done
+            echo "Settings accessibility node never became available"
+            adb shell uiautomator dump /sdcard/qa-final-window.xml || true
+            adb shell cat /sdcard/qa-final-window.xml || true
+            adb logcat -d -s AndroidRuntime:E ActivityManager:I | tail -100 || true
+            return 1
+          }
+
           # Fresh install of the exact canonical APK in a disposable emulator only.
           echo "=== FRESH v2.2.4 INSTALL AND SETTINGS ==="
           adb install /tmp/qa/IranVPN-Android-Universal.apk
@@ -316,7 +337,7 @@ jobs:
           adb shell am start -W -n org.omnitunnel.vpn/.MainActivity
           sleep 7
           dismiss_popups
-          python3 /tmp/qa/ui.py tap "Settings"
+          open_settings_when_ready
           python3 /tmp/qa/ui.py assert-present "Verified updates" 3
           python3 /tmp/qa/ui.py assert-present "Check for updates" 3
           adb shell am force-stop org.omnitunnel.vpn
@@ -416,7 +437,7 @@ jobs:
           python3 /tmp/qa/ui.py assert-present "QA-CLIP-NPVT" 4 || echo "NOTE: QA-CLIP-NPVT not present (clipboard copy via Search may not have worked in headless Compose)"
 
           echo "=== VERIFY UPDATED SETTINGS AND NO CRASH ==="
-          python3 /tmp/qa/ui.py tap "Settings"
+          open_settings_when_ready
           python3 /tmp/qa/ui.py assert-present "Verified updates" 3
           ERRS=$(adb logcat -d -s AndroidRuntime:E | grep -i "omnitunnel" || true)
           echo "ANDROID_RUNTIME_ERRS=$ERRS"
