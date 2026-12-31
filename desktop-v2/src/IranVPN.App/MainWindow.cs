@@ -479,6 +479,8 @@ public sealed partial class MainWindow : Window
 
     private void RenderActiveTab()
     {
+        bool transition = lastMotionTab is not null && lastMotionTab != _activeTab;
+        lastMotionTab = _activeTab;
         _bodyHost.Content = _activeTab switch
         {
             "home" => BuildHomeView(),
@@ -486,6 +488,7 @@ public sealed partial class MainWindow : Window
             "speed" => BuildSpeedView(),
             _ => BuildSettingsView()
         };
+        if (transition && _bodyHost.Content is Control page) _ = FadeOnceAsync(page);
     }
 
     // ------------------------------------------------------------------
@@ -644,8 +647,7 @@ public sealed partial class MainWindow : Window
             _ => (S.Disconnected, IsDark ? "#171B24" : "#334155", IsDark ? "#2F374A" : "#475569")
         };
 
-        _connectBtn.Background = BrushOf(btnBg);
-        _connectBtn.BorderBrush = BrushOf(borderCol);
+        ApplyConnectMotion(_connectBtn, btnBg, borderCol);
         _homeStatusText.Text = statusLabel;
         _homeRouteText!.Text = string.IsNullOrWhiteSpace(snap.StatusDetail) ? snap.RouteLabel : snap.StatusDetail;
 
@@ -1729,6 +1731,7 @@ public sealed partial class MainWindow : Window
         sp.Children.Add(MakeCard(new StackPanel { Spacing = 6, Children = { new TextBlock { Text = S.Theme, FontSize = 12.5, FontWeight = FontWeight.SemiBold, Foreground = FgBrush }, themeRow } }, padding: new Thickness(12, 9)));
 
         sp.Children.Add(MakeToggle(S.MatteMode, p.MatteLowPowerMode, v => { _vault.Update(x => x.Preferences.MatteLowPowerMode = v); BuildShell(); }));
+        sp.Children.Add(MakeToggle(Tr("Reduce motion", "کاهش حرکت و انیمیشن"), p.ReduceMotion, v => { _vault.Update(x => x.Preferences.ReduceMotion = v); BuildShell(); }));
         sp.Children.Add(MakeToggle(S.KillSwitchSetting, p.KillSwitchHold, v => _vault.Update(x => x.Preferences.KillSwitchHold = v)));
         sp.Children.Add(MakeToggle(S.AutoReconnect, p.AutoReconnect, v => _vault.Update(x => x.Preferences.AutoReconnect = v)));
         sp.Children.Add(MakeToggle(S.BypassLan, p.BypassLan, v => _vault.Update(x => x.Preferences.BypassLan = v)));
@@ -1853,6 +1856,7 @@ public sealed partial class MainWindow : Window
         _modalTitle.Text = title;
         _modalBody.Content = body;
         _modalOverlay.IsVisible = true;
+        _ = FadeOnceAsync(body);
     }
 
     private void CloseModal() => _modalOverlay.IsVisible = false;

@@ -20,9 +20,9 @@ ROOT = Path(__file__).resolve().parent.parent
 APP_PROJ = ROOT / "src" / "IranVPN.App" / "IranVPN.App.csproj"
 ASSETS = ROOT / "src" / "IranVPN.App" / "Assets"
 CACHE = Path("/home/antigravity/OmniTunnel/.cache-engines/desktop")
-STAGE = Path("/home/antigravity/OmniTunnel/.stage-v2.2.4")
-OUT = Path("/home/antigravity/OmniTunnel/release-v2.2.4")
-VER = "2.2.4"
+STAGE = Path("/home/antigravity/OmniTunnel/.stage-v2.2.5")
+OUT = Path("/home/antigravity/OmniTunnel/release-v2.2.5")
+VER = "2.2.5"
 
 TARGETS = [
     # (rid, singbox_bin, sb_out, xray_dir_name, os_family)
@@ -149,7 +149,7 @@ def build_linux_debs():
             "Version=2.0\n"
             "Type=Application\n"
             "Name=Iran VPN\n"
-            "Comment=Iran VPN v2.2.4 - Multi-protocol VPN & Speed Test (In Memory of Iran's Fallen - 18 & 19 Dey)\n"
+            "Comment=Iran VPN v2.2.5 - Multi-protocol VPN & Speed Test (In Memory of Iran's Fallen - 18 & 19 Dey)\n"
             "Exec=/opt/iranvpn/IranVPN\n"
             "Icon=iranvpn\n"
             "Terminal=false\n"
@@ -168,7 +168,7 @@ def build_linux_debs():
             "Depends: libc6, libfontconfig1, libfreetype6, libx11-6, libice6, libsm6\n"
             "Recommends: openvpn, openconnect, network-manager-l2tp, network-manager-sstp, network-manager-strongswan\n"
             "Maintainer: Amirali Jebelli <https://github.com/amraliiu88>\n"
-            "Description: Iran VPN v2.2.4 native desktop client\n"
+            "Description: Iran VPN v2.2.5 native desktop client\n"
             " Complete offline multi-protocol VPN (sing-box 1.14.11 incl. built-in OpenVPN,\n"
             " OpenConnect, WireGuard + Xray-core v26.12.22 + OS VPN) and Speed Test.\n",
             encoding="utf-8",
