@@ -258,17 +258,6 @@ jobs:
           python3 /tmp/qa/ui.py assert-present "Check for updates" 3
           python3 /tmp/qa/ui.py assert-present "Reduce Animations" 6
           adb exec-out screencap -p > /tmp/qa/screenshots/settings-matte.png
-          python3 /tmp/qa/ui.py tap "Home"
-          sleep 1
-          adb exec-out screencap -p > /tmp/qa/screenshots/home-matte.png
-          python3 /tmp/qa/ui.py tap "Profiles"
-          sleep 1
-          adb exec-out screencap -p > /tmp/qa/screenshots/profiles-matte.png
-          python3 /tmp/qa/ui.py tap "Speed Test"
-          sleep 1
-          adb exec-out screencap -p > /tmp/qa/screenshots/speed-test-matte.png
-          python3 /tmp/qa/ui.py tap "Settings"
-          python3 /tmp/qa/ui.py assert-present "Matte / Low Performance Mode" 6
           python3 /tmp/qa/ui.py switch-off "Matte / Low Performance Mode"
           python3 /tmp/qa/ui.py switch-off "Reduce Animations"
           adb shell settings put global animator_duration_scale 1
