@@ -12,14 +12,14 @@ Created by [Amirali Jebelli](https://github.com/amraliiu88)
 ## Download | دانلود ایران VPN
 
 <a href="https://github.com/amraliiu88/IranVPN/releases/download/v2.2.5/IranVPN-Windows-x64-Setup.exe"><img src="docs/landing/download-windows.svg" width="360" alt="Download Windows x64 v2.2.5 Setup" /></a>
-<a href="https://github.com/amraliiu88/IranVPN/releases/download/v2.2.1/IranVPN-Android-Universal.apk"><img src="docs/landing/download-android.svg" width="360" alt="Download Android v2.2.1 · Universal · Approved" /></a>
+<a href="https://github.com/amraliiu88/IranVPN/releases/download/v2.2.5/IranVPN-Android-Universal.apk"><img src="docs/landing/download-android.svg" width="360" alt="Download Android v2.2.5 · Universal · Emulator-tested" /></a>
 <br />
 <a href="https://github.com/amraliiu88/IranVPN/releases/download/v2.2.5/IranVPN-Linux-amd64.deb"><img src="docs/landing/download-linux.svg" width="360" alt="Download Linux amd64 v2.2.5 DEB" /></a>
 <a href="https://github.com/amraliiu88/IranVPN/releases/download/v2.2.5/IranVPN-macOS-arm64.dmg"><img src="docs/landing/download-macos.svg" width="360" alt="Download macOS Apple Silicon v2.2.5 DMG" /></a>
 
-<sub>نسخهٔ دسکتاپ ۲.۲.۵ برای دانلود ارائه شده است؛ ویندوز روی دستگاه واقعی تأیید شده و Linux/macOS آزمون‌های بومی محدود را گذرانده‌اند. اندروید ۲.۲.۱ نسخهٔ قبلی تأییدشده است؛ خطای نصب ۲.۲.۵ و ۲.۲.۴ روی گوشی واقعی در دست بررسی است. برای حفظ کانفیگ‌ها نسخهٔ سالم نصب‌شده را حذف نکنید.</sub>
+<sub>نسخهٔ دسکتاپ ۲.۲.۵ برای دانلود ارائه شده است؛ ویندوز روی دستگاه واقعی تأیید شده و Linux/macOS آزمون‌های بومی محدود را گذرانده‌اند. نسخهٔ اندروید ۲.۲.۵ روی گوشی واقعی توسط سازنده تأیید شده است (نوع دقیق APK مشخص نیست)؛ فایل Universal آزمون نصب در شبیه‌سازهای API 24 و 35 را گذرانده است. برای حفظ کانفیگ‌ها نسخهٔ سالم نصب‌شده را حذف نکنید.</sub>
 
-<sub>Desktop v2.2.5 is the current download; Windows was owner-tested, and Linux/macOS passed limited native smoke tests. Android v2.2.1 is the previously owner-approved build; the v2.2.5/v2.2.4 real-phone installation issue is being investigated. Preserve working installations and configurations; do not uninstall to downgrade.</sub>
+<sub>Desktop v2.2.5 is the current download; Windows was owner-tested, and Linux/macOS passed limited native smoke tests. Android v2.2.5 was owner-confirmed on a physical phone (exact APK variant unspecified); the Universal APK passed installation tests on API 24 and 35 emulators. Preserve working installations and configurations; do not uninstall to downgrade.</sub>
 
 [GitHub Releases · بایگانی نسخه‌ها، معماری‌های دیگر و هش فایل‌ها](https://github.com/amraliiu88/IranVPN/releases)
 
@@ -47,7 +47,7 @@ Created by [Amirali Jebelli](https://github.com/amraliiu88)
 - See **[THIRD_PARTY_ENGINES.md](THIRD_PARTY_ENGINES.md)** for upstream versions, licenses, and SHA-256 digests, and **[docs/TEST_REPORT_V2.md](docs/TEST_REPORT_V2.md)** for desktop `v2.0.0` test results.
 
 ### Installation
-- **Android (7.0+):** The Universal APK from the Android button above is the previously owner-approved v2.2.1 build; the newer Android installation issue is being investigated. Keep an existing working version and its configurations; Android may reject a downgrade.
+- **Android (7.0+):** The v2.2.5 Universal APK from the Android button above passed installation tests on API 24 and 35 emulators. The owner confirmed v2.2.5 on a physical phone; exact APK variant unspecified. Keep an existing working version and its configurations; Android may reject a downgrade.
 - **Windows:** Match your PC architecture (`IranVPN-Windows-x64-Setup.exe` for standard 64-bit PCs). Installs to `C:\Program Files\IranVPN\` with configs in `data\`, zero CMD windows, and writes `data\install-report.txt`. *(The installer is not OS-code-signed. Verify its SHA-256 from Releases and use normal Windows security confirmation; do not disable or bypass protections.)*
 - **Linux (Ubuntu/Debian):** `sudo apt install ./IranVPN-Linux-amd64.deb` (or `arm64`) — then launch **Iran VPN** from Applications.
 - **macOS:** Open the matching `.dmg`, drag **`Iran VPN.app`** to `/Applications`, and follow the normal macOS installation and security prompts. Notarization is not verified; check the SHA-256 from Releases and do not disable or bypass Gatekeeper.
@@ -60,9 +60,9 @@ Created by [Amirali Jebelli](https://github.com/amraliiu88)
 
 ## معرفی فارسی
 
-برای دانلود، از چهار دکمهٔ مشخص بالای صفحه استفاده کنید. نسخه‌های فعلی در وضعیت Pre-release هستند؛ ویندوز ۲.۲.۵ روی دستگاه واقعی تأیید شده و Linux/macOS آزمون‌های بومی محدود را گذرانده‌اند. اندروید ۲.۲.۱ نسخهٔ قبلی تأییدشده است و خطای نصب نسخه‌های ۲.۲.۴ و ۲.۲.۵ در دست بررسی است. نسخه‌های دیگر در بخش Releases نگهداری می‌شوند.
+برای دانلود، از چهار دکمهٔ مشخص بالای صفحه استفاده کنید. نسخه‌های فعلی در وضعیت Pre-release هستند؛ ویندوز ۲.۲.۵ روی دستگاه واقعی تأیید شده و Linux/macOS آزمون‌های بومی محدود را گذرانده‌اند. نسخهٔ اندروید ۲.۲.۵ روی گوشی واقعی توسط سازنده تأیید شده است (نوع دقیق APK مشخص نیست) و فایل Universal آزمون نصب در شبیه‌سازهای API 24 و 35 را گذرانده است. نسخه‌های دیگر در بخش Releases نگهداری می‌شوند.
 
-> **محدودیت‌های پروتکل:** اتصال NPV روی Android هنوز به‌طور کامل تأیید نشده و فایل‌های قفل‌شده یا رمزگذاری‌شده NPV پشتیبانی نمی‌شوند. نسخهٔ ۲.۲.۲ برای اصلاح ورود کانفیگ‌های باز NPV منتشر شد؛ نسخه‌های جدید اندروید در حال بررسی خطای نصب روی گوشی واقعی هستند. سوابق فنی بازنویسی ۲.۰.۰ ([گزارش دسکتاپ](docs/TEST_REPORT_V2.md)) و اندروید ۲.۱.۰ ([گزارش اندروید](docs/ANDROID_TEST_REPORT_V2.1.md)) برای مراجعه حفظ شده‌اند.
+> **محدودیت‌های پروتکل:** اتصال NPV روی Android هنوز به‌طور کامل تأیید نشده و فایل‌های قفل‌شده یا رمزگذاری‌شده NPV پشتیبانی نمی‌شوند. نسخهٔ ۲.۲.۲ برای اصلاح ورود کانفیگ‌های باز NPV منتشر شد. سوابق فنی بازنویسی ۲.۰.۰ ([گزارش دسکتاپ](docs/TEST_REPORT_V2.md)) و اندروید ۲.۱.۰ ([گزارش اندروید](docs/ANDROID_TEST_REPORT_V2.1.md)) برای مراجعه حفظ شده‌اند.
 
 ### علت باقی ماندن خطای `1603` در دفعات قبل و رفع ریشه‌ای در `v2.0.0`
 - دکمه‌های قبلی `README.md` به `releases/latest/download/IranVPN-Windows-Setup.exe` اشاره می‌کردند که همچنان فایل قدیمی **`v1.0.3`** (دارای خطای `IsWow64Process2` و `msiexec 1603`) را دانلود می‌کرد.
