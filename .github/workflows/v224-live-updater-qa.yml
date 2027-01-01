@@ -1,0 +1,280 @@
+name: Android exact v2.2.4 live signed update QA
+on:
+  push:
+    branches: [qa/v224-live-updater]
+    paths: ['.github/workflows/v224-live-updater-qa.yml']
+permissions:
+  contents: read
+jobs:
+  qa-api35-live-updater:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Enable KVM perms
+        run: |
+          if [ -e /dev/kvm ]; then
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+            sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          fi
+      - name: Download EXACT published v2.2.4 Universal APK & verify SHA-256
+        run: |
+          mkdir -p /tmp/qa && cd /tmp/qa
+          curl -fSL -o IranVPN-Android-Universal.apk "https://github.com/amraliiu88/IranVPN/releases/download/v2.2.4/IranVPN-Android-Universal.apk"
+          EXPECTED="31aa922bb7b5989ee2b7bd91c8e695df81cb0a90a94e0cc156fb3af6250f0eb9"
+          ACTUAL=$(sha256sum IranVPN-Android-Universal.apk | awk '{print $1}')
+          echo "ANDROID_APK_SHA256=$ACTUAL"
+          test "$ACTUAL" = "$EXPECTED"
+          echo "ANDROID_SHA256_MATCH=OK"
+
+      - name: Write test-only UI helper and live updater script
+        run: |
+          cat > /tmp/qa/ui.py <<'PYEOF'
+          import re, subprocess, sys, time
+          import xml.etree.ElementTree as ET
+
+          def adb(*args, check=True):
+              return subprocess.run(["adb", *args], check=check, capture_output=True, text=True)
+
+          def dump_xml():
+              adb("shell", "uiautomator", "dump", "/sdcard/ui.xml", check=False)
+              out = adb("shell", "cat", "/sdcard/ui.xml", check=False).stdout
+              if "<hierarchy" not in out:
+                  return []
+              out = out[out.index("<hierarchy"):]
+              root = ET.fromstring(out)
+              nodes = []
+              for n in root.iter("node"):
+                  b = n.attrib.get("bounds", "")
+                  m = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", b)
+                  if not m: continue
+                  x1, y1, x2, y2 = map(int, m.groups())
+                  nodes.append({
+                      "text": n.attrib.get("text", ""),
+                      "desc": n.attrib.get("content-desc", ""),
+                      "rid": n.attrib.get("resource-id", ""),
+                      "cls": n.attrib.get("class", ""),
+                      "checkable": n.attrib.get("checkable", "false"),
+                      "checked": n.attrib.get("checked", "false"),
+                      "cx": (x1 + x2) // 2,
+                      "cy": (y1 + y2) // 2,
+                      "bounds": (x1, y1, x2, y2),
+                  })
+              return nodes
+
+          def tap(x, y, wait=1.0):
+              adb("shell", "input", "tap", str(x), str(y))
+              time.sleep(wait)
+
+          def find(nodes, needle, exact=False):
+              nl = needle.lower()
+              for n in nodes:
+                  t, d = n["text"].lower(), n["desc"].lower()
+                  if exact:
+                      if t == nl or d == nl: return n
+                  else:
+                      if nl in t or nl in d: return n
+              return None
+
+          def tap_text(needle, wait=1.2, exact=False, scrolls=0):
+              for s in range(scrolls + 1):
+                  nodes = dump_xml()
+                  hit = find(nodes, needle, exact=exact)
+                  if hit:
+                      print(f"TAP '{needle}' -> ({hit['cx']},{hit['cy']}) text={hit['text']!r} desc={hit['desc']!r}", flush=True)
+                      tap(hit["cx"], hit["cy"], wait=wait)
+                      return hit
+                  if s < scrolls:
+                      adb("shell", "input", "swipe", "540", "1700", "540", "700", "350")
+                      time.sleep(0.8)
+              raise RuntimeError(f"Could not find UI element matching {needle!r}")
+
+          def visible_texts():
+              nodes = dump_xml()
+              out = []
+              for n in nodes:
+                  if n["text"]: out.append(n["text"])
+                  elif n["desc"]: out.append(f"[{n['desc']}]")
+              return out
+
+          cmd = sys.argv[1]
+          if cmd == "tap":
+              scrolls = int(sys.argv[3]) if len(sys.argv) > 3 else 0
+              tap_text(sys.argv[2], scrolls=scrolls)
+          elif cmd == "tap-exact":
+              tap_text(sys.argv[2], exact=True)
+          elif cmd == "tap-opt":
+              nodes = dump_xml()
+              hit = find(nodes, sys.argv[2])
+              if hit:
+                  print(f"TAP_OPT '{sys.argv[2]}' -> ({hit['cx']},{hit['cy']})", flush=True)
+                  tap(hit["cx"], hit["cy"], wait=1.0)
+              else:
+                  print(f"TAP_OPT '{sys.argv[2]}' not shown", flush=True)
+          elif cmd in ("assert-switch", "set-switch"):
+              label, expected = sys.argv[2], sys.argv[3]
+              nodes = dump_xml(); hit = find(nodes, label, exact=True)
+              if not hit: raise RuntimeError("Switch label absent: " + label)
+              switches = sorted([n for n in nodes if n["checkable"] == "true" and n["cx"] > hit["cx"] and abs(n["cy"]-hit["cy"]) < 100],key=lambda n: abs(n["cy"]-hit["cy"]))
+              if not switches: raise RuntimeError("Unable to identify row switch: " + label)
+              switch = switches[0]
+              if cmd == "set-switch" and switch["checked"] != expected:
+                  tap(switch["cx"], switch["cy"])
+                  refreshed = [n for n in dump_xml() if n["checkable"] == "true" and abs(n["cy"]-switch["cy"]) < 45 and abs(n["cx"]-switch["cx"]) < 60]
+                  if len(refreshed) != 1: raise RuntimeError("Switch moved unexpectedly")
+                  switch = refreshed[0]
+              assert switch["checked"] == expected, (label, switch["checked"], expected)
+              print("SWITCH_STATE", label, expected, flush=True)
+          elif cmd == "dump":
+              print("UI_TEXTS:", " | ".join(visible_texts()), flush=True)
+          elif cmd == "assert-present":
+              needle = sys.argv[2]
+              scrolls = int(sys.argv[3]) if len(sys.argv) > 3 else 3
+              for s in range(scrolls + 1):
+                  nodes = dump_xml()
+                  if find(nodes, needle):
+                      print(f"ASSERT_PRESENT_OK: {needle}", flush=True)
+                      sys.exit(0)
+                  if s < scrolls:
+                      adb("shell", "input", "swipe", "540", "1700", "540", "700", "350")
+                      time.sleep(0.7)
+              print("LAST_UI:", " | ".join(visible_texts()), flush=True)
+              sys.exit(f"ASSERT_PRESENT_FAILED: {needle}")
+          elif cmd == "pick-file":
+              fname = sys.argv[2]
+              time.sleep(1.5)
+              # If DocumentsUI shows Downloads/file directly, tap it; else open drawer -> Downloads
+              for attempt in range(4):
+                  nodes = dump_xml()
+                  hit = find(nodes, fname)
+                  if hit:
+                      print(f"PICK_FILE '{fname}' -> ({hit['cx']},{hit['cy']})", flush=True)
+                      tap(hit["cx"], hit["cy"], wait=1.8)
+                      sys.exit(0)
+                  # Check hamburger "Show roots"
+                  roots = find(nodes, "Show roots")
+                  if roots and attempt == 0:
+                      tap(roots["cx"], roots["cy"], wait=1.0)
+                      dl = find(dump_xml(), "Downloads", exact=True)
+                      if dl:
+                          tap(dl["cx"], dl["cy"], wait=1.2)
+                          continue
+                  adb("shell", "input", "swipe", "540", "1600", "540", "800", "300")
+                  time.sleep(0.8)
+              print("DOCUMENTS_UI:", " | ".join(visible_texts()), flush=True)
+              sys.exit(f"PICK_FILE_FAILED: {fname}")
+          elif cmd == "tap-orb":
+              nodes = dump_xml()
+              for key in ("Disconnected", "Connect", "Ready", "Error", "Connected"):
+                  hit = find(nodes, key)
+                  if hit and hit["cy"] < 1400 and hit["cy"] > 300:
+                      print(f"TAP_ORB ({key}) -> ({hit['cx']},{hit['cy']}) text={hit['text']!r} desc={hit['desc']!r}", flush=True)
+                      tap(hit["cx"], hit["cy"], wait=1.8)
+                      sys.exit(0)
+              # Fallback to known orb center inside 1080x2400 Pixel 6 viewport
+              print("TAP_ORB fallback (540,780)", flush=True)
+              tap(540, 780, wait=1.8)
+          PYEOF
+
+          cat > /tmp/qa/android_qa.sh <<'EOF'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          adb shell input keyevent 82 || true
+          sleep 15
+          adb install /tmp/qa/IranVPN-Android-Universal.apk
+          adb shell dumpsys package org.omnitunnel.vpn | grep -E 'versionCode=9( |$)'
+          adb shell dumpsys package org.omnitunnel.vpn | grep -F 'versionName=2.2.4'
+          adb shell am start -W -n org.omnitunnel.vpn/.MainActivity
+          sleep 7
+          dismiss_popups() {
+            # Only handle the known disposable emulator launcher ANR; NEVER hide an IranVPN ANR.
+            if python3 /tmp/qa/ui.py dump | grep -F "Pixel Launcher isn't responding"; then
+              echo "EMULATOR_PIXEL_LAUNCHER_ANR_RECOVERY"
+              python3 /tmp/qa/ui.py tap-exact "Close app"
+              adb shell am start -W -n org.omnitunnel.vpn/.MainActivity
+              sleep 4
+            fi
+            python3 /tmp/qa/ui.py tap-opt "While using" || true
+            python3 /tmp/qa/ui.py tap-opt "Allow" || true
+            python3 /tmp/qa/ui.py tap-opt "Not now" || true
+          }
+
+          dismiss_report() {
+            python3 /tmp/qa/ui.py dump
+            python3 /tmp/qa/ui.py tap-opt "OK" || python3 /tmp/qa/ui.py tap-opt "Close" || python3 /tmp/qa/ui.py tap-opt "Dismiss" || adb shell input keyevent 4
+            sleep 0.8
+          }
+
+          # Be explicit about UI readiness on a cold emulator; never turn a missing screen into a pass.
+          open_settings_when_ready() {
+            for attempt in 1 2 3 4 5 6 7 8; do
+              adb shell input keyevent KEYCODE_WAKEUP || true
+              adb shell wm dismiss-keyguard || true
+              dismiss_popups
+              if python3 /tmp/qa/ui.py tap "Settings"; then return 0; fi
+              python3 /tmp/qa/ui.py dump || true
+              adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | tail -2 || true
+              if ! adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | grep -q 'org.omnitunnel.vpn'; then
+                adb shell am start -W -n org.omnitunnel.vpn/.MainActivity || true
+              fi
+              sleep 4
+            done
+            echo "Settings accessibility node never became available"
+            adb shell uiautomator dump /sdcard/qa-final-window.xml || true
+            adb shell cat /sdcard/qa-final-window.xml || true
+            adb logcat -d -s AndroidRuntime:E ActivityManager:I | tail -100 || true
+            return 1
+          }
+
+          open_settings_when_ready
+          python3 /tmp/qa/ui.py assert-present "Include pre-release versions" 5
+          python3 /tmp/qa/ui.py assert-switch "Include pre-release versions" false
+          python3 /tmp/qa/ui.py assert-present "Check for updates" 3
+          wait_state() {
+            local desired="$1"; local attempts="$2"
+            for ((i=1;i<=attempts;i++)); do
+              SCREEN=$(python3 /tmp/qa/ui.py dump)
+              printf '%s\n' "$SCREEN"
+              if grep -Fq "$desired" <<< "$SCREEN"; then return 0; fi
+              if grep -Fq 'Network or verification failed' <<< "$SCREEN"; then return 2; fi
+              sleep 3
+            done
+            return 1
+          }
+          python3 /tmp/qa/ui.py tap "Check for updates"
+          wait_state "No newer signed release found." 18
+          echo STABLE_DEFAULT_REJECTS_PREVIEW=PASS
+          python3 /tmp/qa/ui.py assert-present "Include pre-release versions" 0
+          python3 /tmp/qa/ui.py set-switch "Include pre-release versions" true
+          python3 /tmp/qa/ui.py tap "Check for updates"
+          for i in $(seq 1 35); do
+            SCREEN=$(python3 /tmp/qa/ui.py dump)
+            printf '%s\n' "$SCREEN"
+            if grep -Fq 'Verified APK ready: 2.2.5' <<< "$SCREEN"; then break; fi
+            if grep -Fq 'Network or verification failed' <<< "$SCREEN"; then exit 2; fi
+            if grep -Fq 'Verified release: 2.2.5' <<< "$SCREEN"; then
+              echo PREVIEW_VERIFIED_RELEASE_SELECTED=PASS
+              python3 /tmp/qa/ui.py tap "Download verified update" 2
+            fi
+            sleep 4
+          done
+          python3 /tmp/qa/ui.py assert-present "Verified APK ready: 2.2.5" 2
+          python3 /tmp/qa/ui.py assert-present "Review and install" 2
+          adb shell dumpsys package org.omnitunnel.vpn | grep -E 'versionCode=9( |$)'
+          adb shell dumpsys package org.omnitunnel.vpn | grep -F 'versionName=2.2.4'
+          ERRS=$(adb logcat -d -s AndroidRuntime:E | grep -i omnitunnel || true)
+          test -z "$ERRS"
+          echo LIVE_SIGNED_PREVIEW_DOWNLOAD_AND_NO_UNATTENDED_INSTALL=PASS
+          EOF
+          chmod +x /tmp/qa/android_qa.sh
+
+      - name: Run Android API 35 exact v2.2.4 live signed preview update and no unattended install QA
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          GITHUB_RUN_ID: ${{ github.run_id }}
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: bash /tmp/qa/android_qa.sh
