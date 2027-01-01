@@ -13,8 +13,8 @@ android {
         applicationId = "org.omnitunnel.vpn"
         minSdk = 24
         targetSdk = 35
-        versionCode = 10
-        versionName = "2.2.5"
+        versionCode = 12
+        versionName = "2.2.7"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
