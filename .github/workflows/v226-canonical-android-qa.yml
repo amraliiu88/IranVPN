@@ -1,8 +1,8 @@
-name: Android canonical install QA only — exact public 2.2.5 APK
+name: Android canonical install QA only — exact public 2.2.6 APK
 on:
   push:
-    branches: [qa/v225-canonical-android]
-    paths: ['.github/workflows/v225-canonical-android-qa.yml']
+    branches: [qa/v226-canonical-android]
+    paths: ['.github/workflows/v226-canonical-android-qa.yml']
 permissions:
   contents: read
 jobs:
@@ -16,16 +16,22 @@ jobs:
             echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
             sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
           fi
-      - name: Download EXACT published v2.2.5 Universal APK + v2.2.4 APK & verify SHA-256
+      - name: Download EXACT published v2.2.6 Universal APK + v2.2.1 APK & verify SHA-256
         run: |
           mkdir -p /tmp/qa && cd /tmp/qa
-          curl -fSL -o IranVPN-Android-Universal.apk "https://github.com/amraliiu88/IranVPN/releases/download/v2.2.5/IranVPN-Android-Universal.apk"
-          curl -fSL -o v224-Universal.apk "https://github.com/amraliiu88/IranVPN/releases/download/v2.2.4/IranVPN-Android-Universal.apk"
-          echo "31aa922bb7b5989ee2b7bd91c8e695df81cb0a90a94e0cc156fb3af6250f0eb9  v224-Universal.apk" | sha256sum -c -
-          EXPECTED="e7815ce43190cc1f98c2e83069abcb52b9eb81fa68316f3c2a8f703016235557"
+          curl -fSL -o IranVPN-Android-Universal.apk "https://github.com/amraliiu88/IranVPN/releases/download/v2.2.6-android-test/IranVPN-Android-Universal.apk"
+          curl -fSL -o v221-Universal.apk "https://github.com/amraliiu88/IranVPN/releases/download/v2.2.1/IranVPN-Android-Universal.apk"
+          echo "15ccb2e8aa15e51001c5277d56764a6f96fd8ca4986f49391bfa0b724f401090  v221-Universal.apk" | sha256sum -c -
+          EXPECTED="68b08758818e0524d3a3350876fe7a5480a4e59417556c34aa00a1abcb52b03c"
           ACTUAL=$(sha256sum IranVPN-Android-Universal.apk | awk '{print $1}')
           echo "ANDROID_APK_SHA256=$ACTUAL"
           test "$ACTUAL" = "$EXPECTED"
+          test "$(stat -c %s IranVPN-Android-Universal.apk)" = 187805154
+          BT=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          for apk in IranVPN-Android-Universal.apk v221-Universal.apk; do
+            "$BT/apksigner" verify --verbose --print-certs "$apk" | tee "$apk.signature.txt"
+            grep -F 'ee9e2904a85f3c836a0651c81840510207664aee9a9fb5477ea5094db0e7ae5b' "$apk.signature.txt"
+          done
           echo "ANDROID_SHA256_MATCH=OK"
 
       - name: Write local controlled SOCKS5 server, UI helper, synthetic NPV fixtures & QA script
@@ -270,7 +276,7 @@ jobs:
           import base64
           from pathlib import Path
           d = Path("/tmp/qa/files"); d.mkdir(parents=True, exist_ok=True)
-          (d / "qa-seed-v224.txt").write_text("socks5://10.0.2.2:18079#QA-SEED-V224\n", encoding="utf-8")
+          (d / "qa-seed-v221.txt").write_text("socks5://10.0.2.2:18079#QA-SEED-V221\n", encoding="utf-8")
           npvo = '\ufeff{"format":"NPVO1","v2rayConfigs":["socks5://10.0.2.2:18080#QA-NPVO1-OK","npvs1:syntheticLockedBlob"]}'
           (d / "qa-open-mixed.npvs").write_bytes(npvo.encode("utf-8"))
           bundle = "socks5://10.0.2.2:18082#QA-NPVT1-SOCKS\nvless://11111111-2222-3333-4444-555555555555@qa-vless.example.com:443?security=tls&sni=qa-vless.example.com#QA-NPVT1-VLESS"
@@ -290,7 +296,7 @@ jobs:
             sleep 8
           done
           test "$uploaded" = 1
-          for f in qa-seed-v224.txt qa-open-mixed.npvs qa-npvt1.txt qa-locked.npv4; do
+          for f in qa-seed-v221.txt qa-open-mixed.npvs qa-npvt1.txt qa-locked.npv4; do
             adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d "file:///sdcard/Download/$f" >/dev/null
           done
 
@@ -339,10 +345,11 @@ jobs:
           }
 
           # Fresh install of the exact canonical APK in a disposable emulator only.
-          echo "=== FRESH v2.2.5 INSTALL AND SETTINGS ==="
+          echo "=== FRESH v2.2.6 INSTALL AND SETTINGS ==="
           adb shell settings put global animator_duration_scale 1
           adb install /tmp/qa/IranVPN-Android-Universal.apk
-          adb shell dumpsys package org.omnitunnel.vpn | grep -E 'versionCode=10( |$)|versionName=2.2.4( |$)'
+          adb shell dumpsys package org.omnitunnel.vpn | grep -E 'versionCode=11( |$)'
+          adb shell dumpsys package org.omnitunnel.vpn | grep -E 'versionName=2.2.6( |$)'
           adb shell am start -W -n org.omnitunnel.vpn/.MainActivity
           sleep 7
           dismiss_popups
@@ -361,13 +368,15 @@ jobs:
           adb shell settings put global animator_duration_scale 0
           echo "MOTION_MENU_NAVIGATION_PASS"
           adb shell am force-stop org.omnitunnel.vpn
+          ERRS=$(adb logcat -d -s AndroidRuntime:E | grep -i "omnitunnel" || true)
+          test -z "$ERRS"
           adb uninstall org.omnitunnel.vpn  # disposable CI emulator ONLY
-          echo "ANDROID_V225_FRESH_SETTINGS_PASS"
+          echo "ANDROID_V226_FRESH_SETTINGS_PASS"
 
-          # --- STEP A: Install v2.2.4 & seed saved profile QA-SEED-V224 ---
-          echo "=== STEP A: INSTALL v2.2.4 & SEED SAVED PROFILE ==="
+          # --- STEP A: Install v2.2.1 & seed saved profile QA-SEED-V221 ---
+          echo "=== STEP A: INSTALL v2.2.1 & SEED SAVED PROFILE ==="
           adb logcat -c
-          adb install /tmp/qa/v224-Universal.apk
+          adb install /tmp/qa/v221-Universal.apk
           adb shell am start -n org.omnitunnel.vpn/.MainActivity
           sleep 7
           dismiss_popups
@@ -375,20 +384,21 @@ jobs:
           python3 /tmp/qa/ui.py tap "Add Config"
           python3 /tmp/qa/ui.py tap "V2Ray"
           python3 /tmp/qa/ui.py tap "Import File"
-          python3 /tmp/qa/ui.py pick-file "qa-seed-v224.txt"
-          echo "--- v2.2.4 Seed Report ---"
+          python3 /tmp/qa/ui.py pick-file "qa-seed-v221.txt"
+          echo "--- v2.2.1 Seed Report ---"
           dismiss_report
-          python3 /tmp/qa/ui.py assert-present "QA-SEED-V224" 2
+          python3 /tmp/qa/ui.py assert-present "QA-SEED-V221" 2
 
-          # --- STEP B: Upgrade v2.2.4 -> EXACT published v2.2.5 & verify seeded profile persists ---
-          echo "=== STEP B: UPGRADE v2.2.4 -> EXACT v2.2.5 ==="
+          # --- STEP B: Upgrade v2.2.1 -> EXACT published v2.2.6 & verify seeded profile persists ---
+          echo "=== STEP B: UPGRADE v2.2.1 -> EXACT v2.2.6 ==="
           adb install -r /tmp/qa/IranVPN-Android-Universal.apk
-          adb shell dumpsys package org.omnitunnel.vpn | grep -E "versionCode=|versionName=" | head -n 4
+          adb shell dumpsys package org.omnitunnel.vpn | grep -E 'versionCode=11( |$)'
+          adb shell dumpsys package org.omnitunnel.vpn | grep -E 'versionName=2.2.6( |$)'
           adb shell am start -n org.omnitunnel.vpn/.MainActivity
           sleep 7
           dismiss_popups
           python3 /tmp/qa/ui.py tap "Profiles"
-          python3 /tmp/qa/ui.py assert-present "QA-SEED-V224" 2
+          python3 /tmp/qa/ui.py assert-present "QA-SEED-V221" 2
 
           # --- STEP C: Import open NPVO1 .npvs (BOM + mixed valid SOCKS5 + locked npvs1:) ---
           echo "=== STEP C: IMPORT OPEN NPVO1 .npvs ==="
@@ -450,7 +460,7 @@ jobs:
           sleep 7
           dismiss_popups
           python3 /tmp/qa/ui.py tap "Profiles"
-          python3 /tmp/qa/ui.py assert-present "QA-SEED-V224" 4
+          python3 /tmp/qa/ui.py assert-present "QA-SEED-V221" 4
           python3 /tmp/qa/ui.py assert-present "QA-NPVO1-OK" 4
           python3 /tmp/qa/ui.py assert-present "QA-NPVT1-SOCKS" 4
           python3 /tmp/qa/ui.py assert-present "QA-NPVT1-VLESS" 4
@@ -462,11 +472,11 @@ jobs:
           ERRS=$(adb logcat -d -s AndroidRuntime:E | grep -i "omnitunnel" || true)
           echo "ANDROID_RUNTIME_ERRS=$ERRS"
           test -z "$ERRS"
-          echo "ANDROID_V225_INSTALL_UPGRADE_CONFIG_PERSISTENCE_QA=PASS"
+          echo "ANDROID_V226_INSTALL_UPGRADE_CONFIG_PERSISTENCE_QA=PASS"
           EOF
           chmod +x /tmp/qa/android_qa.sh
 
-      - name: Run Android API 35 exact v2.2.5 fresh install, upgrade, settings & profile persistence QA
+      - name: Run Android API 35 exact v2.2.6 fresh install, upgrade, settings & profile persistence QA
         uses: reactivecircus/android-emulator-runner@v2
         env:
           GITHUB_RUN_ID: ${{ github.run_id }}
@@ -477,3 +487,75 @@ jobs:
           profile: pixel_6
           disable-animations: true
           script: bash /tmp/qa/android_qa.sh
+
+  qa-api24-install-and-upgrade:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Enable KVM
+        run: |
+          if [ -e /dev/kvm ]; then
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+            sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          fi
+      - name: Download exact public APK and approved baselines, verify bytes/package/ABI/signer
+        run: |
+          mkdir -p /tmp/qa && cd /tmp/qa
+          curl -fSL -o candidate.apk https://github.com/amraliiu88/IranVPN/releases/download/v2.2.6-android-test/IranVPN-Android-Universal.apk
+          echo '68b08758818e0524d3a3350876fe7a5480a4e59417556c34aa00a1abcb52b03c  candidate.apk' | sha256sum -c -
+          test "$(stat -c %s candidate.apk)" = 187805154
+          curl -fSL -o baseline221.apk https://github.com/amraliiu88/IranVPN/releases/download/v2.2.1/IranVPN-Android-Universal.apk
+          echo '15ccb2e8aa15e51001c5277d56764a6f96fd8ca4986f49391bfa0b724f401090  baseline221.apk' | sha256sum -c -
+          curl -fSL -o baseline225.apk https://github.com/amraliiu88/IranVPN/releases/download/v2.2.5/IranVPN-Android-Universal.apk
+          echo 'e7815ce43190cc1f98c2e83069abcb52b9eb81fa68316f3c2a8f703016235557  baseline225.apk' | sha256sum -c -
+          BT=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          "$BT/aapt" dump badging candidate.apk | tee badging.txt
+          grep -F "package: name:'org.omnitunnel.vpn' versionCode:'11' versionName:'2.2.6'" badging.txt
+          grep -F "sdkVersion:'24'" badging.txt
+          grep -E "native-code:.*'arm64-v8a'.*'armeabi-v7a'.*'x86'.*'x86_64'" badging.txt
+          for apk in candidate.apk baseline221.apk baseline225.apk; do
+            "$BT/apksigner" verify --verbose --print-certs "$apk" | tee "$apk.signature.txt"
+            grep -F 'ee9e2904a85f3c836a0651c81840510207664aee9a9fb5477ea5094db0e7ae5b' "$apk.signature.txt"
+          done
+          cat > /tmp/qa/api24.sh <<'EOF'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          assert_candidate() {
+            adb shell dumpsys package org.omnitunnel.vpn | grep -E 'versionCode=11( |$)'
+            adb shell dumpsys package org.omnitunnel.vpn | grep -E 'versionName=2.2.6( |$)'
+            adb shell am start -W -n org.omnitunnel.vpn/.MainActivity | grep -i 'Status: ok'
+            sleep 5
+            adb shell pidof org.omnitunnel.vpn
+            ERRS=$(adb logcat -d -s AndroidRuntime:E | grep -i 'omnitunnel' || true)
+            test -z "$ERRS"
+          }
+          adb shell getprop ro.build.version.sdk | tr -d '\r' | grep -x 24
+          adb logcat -c
+          adb install /tmp/qa/candidate.apk
+          assert_candidate
+          echo 'API24_FRESH_INSTALL_PASS'
+          adb shell am force-stop org.omnitunnel.vpn
+          adb uninstall org.omnitunnel.vpn  # disposable CI emulator ONLY
+          for release in 221 225; do
+            adb logcat -c
+            adb install "/tmp/qa/baseline$release.apk"
+            adb shell pm grant org.omnitunnel.vpn android.permission.CAMERA
+            adb shell dumpsys package org.omnitunnel.vpn | grep -F 'android.permission.CAMERA: granted=true'
+            adb install -r /tmp/qa/candidate.apk
+            adb shell dumpsys package org.omnitunnel.vpn | grep -F 'android.permission.CAMERA: granted=true'
+            assert_candidate
+            echo "API24_UPGRADE_FROM_$release-PERMISSION_PERSISTENCE_PASS"
+            adb shell am force-stop org.omnitunnel.vpn
+            adb uninstall org.omnitunnel.vpn  # disposable CI emulator ONLY
+          done
+          EOF
+          chmod +x /tmp/qa/api24.sh
+      - name: API 24 fresh install and upgrade from 2.2.1 and 2.2.5 (disposable emulator)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 24
+          target: google_apis
+          arch: x86
+          profile: Nexus 5
+          disable-animations: true
+          script: bash /tmp/qa/api24.sh
