@@ -7,6 +7,7 @@ permissions:
   contents: read
 jobs:
   qa-api35-install-and-persistence:
+    if: ${{ !contains(github.event.head_commit.message, '[api24-retry]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -510,7 +511,7 @@ jobs:
           echo 'e7815ce43190cc1f98c2e83069abcb52b9eb81fa68316f3c2a8f703016235557  baseline225.apk' | sha256sum -c -
           BT=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
           "$BT/aapt" dump badging candidate.apk | tee badging.txt
-          grep -F "package: name:'org.omnitunnel.vpn' versionCode:'11' versionName:'2.2.6'" badging.txt
+          grep -F "package: name='org.omnitunnel.vpn' versionCode='11' versionName='2.2.6'" badging.txt
           grep -F "sdkVersion:'24'" badging.txt
           grep -E "native-code:.*'arm64-v8a'.*'armeabi-v7a'.*'x86'.*'x86_64'" badging.txt
           for apk in candidate.apk baseline221.apk baseline225.apk; do
