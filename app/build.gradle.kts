@@ -13,8 +13,8 @@ android {
         applicationId = "org.omnitunnel.vpn"
         minSdk = 24
         targetSdk = 35
-        versionCode = 10
-        versionName = "2.2.5"
+        versionCode = 11
+        versionName = "2.2.6"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -120,3 +120,6 @@ dependencies {
 
     testImplementation(libs.junit)
 }
+
+// Installer compatibility: omit optional compiled ART startup profiles from this release.
+tasks.matching { it.name == "compileReleaseArtProfile" }.configureEach { enabled = false }
