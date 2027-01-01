@@ -2,6 +2,7 @@ package org.omnitunnel.vpn.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -105,8 +106,14 @@ fun OmniTunnelTheme(
     ) {
         MaterialTheme(
             colorScheme = if (useDark) OledDarkColors else CrispLightColors,
-            typography = OmniTypography,
-            content = content
-        )
+            typography = OmniTypography
+        ) {
+            // Canvas/Box-based controls are not Material Surface children. Supply the
+            // semantic foreground explicitly so default icons and text cannot turn black
+            // on OLED or glass; nested Material components keep their own colors.
+            CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+                content()
+            }
+        }
     }
 }
