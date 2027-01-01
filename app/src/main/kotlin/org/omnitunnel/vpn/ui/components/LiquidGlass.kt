@@ -10,6 +10,9 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -76,76 +79,25 @@ fun LiquidGlassSurface(
     content: @Composable BoxScope.() -> Unit
 ) {
     val cfg = LocalGlassConfig.current
-    // Opaque frosted matte base guarantees zero text bleed-through behind floating glass elements
-    val matteBaseColor = when {
-        cfg.matteLowPowerMode && cfg.isDark -> Color(0xFF141419)
-        cfg.matteLowPowerMode -> Color(0xFFF6F6FA)
-        cfg.isDark -> Color(0xFF16161C)
-        else -> Color(0xFFF7F7FC)
-    }
-
-    val sheenBrush = when {
-        cfg.matteLowPowerMode -> Brush.verticalGradient(
-            listOf(
-                if (cfg.isDark) Color.White.copy(alpha = 0.04f) else Color.White.copy(alpha = 0.65f),
-                Color.Transparent
-            )
-        )
-        cfg.isDark -> {
-            val topTint = tint?.copy(alpha = 0.24f) ?: Color.White.copy(alpha = 0.14f)
-            val midTint = tint?.copy(alpha = 0.08f) ?: Color.White.copy(alpha = 0.03f)
-            val botTint = tint?.copy(alpha = 0.10f) ?: Color.White.copy(alpha = 0.05f)
-            Brush.linearGradient(
-                colors = listOf(topTint, midTint, botTint),
-                start = Offset(0f, 0f),
-                end = Offset(420f, 420f)
-            )
-        }
-        else -> {
-            val topTint = tint?.copy(alpha = 0.16f) ?: Color.White.copy(alpha = 0.90f)
-            val midTint = tint?.copy(alpha = 0.05f) ?: Color.White.copy(alpha = 0.35f)
-            val botTint = tint?.copy(alpha = 0.09f) ?: Color(0xFFE7E8F2).copy(alpha = 0.55f)
-            Brush.linearGradient(
-                colors = listOf(topTint, midTint, botTint),
-                start = Offset(0f, 0f),
-                end = Offset(420f, 420f)
-            )
-        }
-    }
-
-    val rimBrush = when {
-        cfg.matteLowPowerMode -> Brush.linearGradient(
-            listOf(
-                if (cfg.isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.10f),
-                if (cfg.isDark) Color.White.copy(alpha = 0.07f) else Color.Black.copy(alpha = 0.05f)
-            )
-        )
-        cfg.isDark -> Brush.linearGradient(
-            colors = listOf(
-                (tint ?: Color.White).copy(alpha = 0.38f),
-                Color.White.copy(alpha = 0.10f),
-                Color.White.copy(alpha = 0.20f)
-            ),
-            start = Offset(0f, 0f),
-            end = Offset(300f, 300f)
-        )
-        else -> Brush.linearGradient(
-            colors = listOf(
-                Color.White,
-                Color.Black.copy(alpha = 0.10f),
-                Color.White.copy(alpha = 0.75f)
-            )
-        )
-    }
-
-    val shadowMod = if (elevated && !cfg.matteLowPowerMode) {
-        Modifier.shadow(
-            elevation = if (cfg.isDark) 20.dp else 14.dp,
-            shape = shape,
-            ambientColor = (tint ?: Color.Black).copy(alpha = 0.40f),
-            spotColor = (tint ?: Color.Black).copy(alpha = 0.52f)
-        )
-    } else Modifier
+    val base = if (cfg.isDark) Color(0xFF20232B) else Color(0xFFF9FAFF)
+    val matteBaseColor = if (cfg.matteLowPowerMode) base else base.copy(alpha = if (elevated) 0.89f else 0.96f)
+    val highlight = Color.White.copy(alpha = if (cfg.isDark) 0.21f else 0.94f)
+    val lensColor = tint ?: if (cfg.isDark) Color(0xFFA8B5CB) else Color(0xFFB4CCFF)
+    val sheenBrush = if (cfg.matteLowPowerMode) Brush.verticalGradient(listOf(base, base)) else
+        Brush.verticalGradient(0f to highlight, 0.22f to Color.White.copy(alpha = 0.04f),
+            0.68f to Color.Transparent, 1f to lensColor.copy(alpha = if (cfg.isDark) 0.18f else 0.13f))
+    val rimBrush = if (cfg.matteLowPowerMode) Brush.verticalGradient(listOf(
+        Color.White.copy(alpha = 0.10f), Color.Black.copy(alpha = 0.12f))) else
+        Brush.verticalGradient(0f to Color.White.copy(alpha = if (cfg.isDark) 0.42f else 1f),
+            0.35f to Color.White.copy(alpha = if (cfg.isDark) 0.10f else 0.62f),
+            0.78f to Color.Black.copy(alpha = if (cfg.isDark) 0.22f else 0.10f),
+            1f to lensColor.copy(alpha = if (cfg.isDark) 0.38f else 0.42f))
+    val shadowMod = if (elevated && !cfg.matteLowPowerMode) Modifier.shadow(
+        elevation = if (cfg.isDark) 12.dp else 9.dp,
+        shape = shape,
+        ambientColor = Color.Black.copy(alpha = 0.18f),
+        spotColor = Color.Black.copy(alpha = 0.28f)
+    ) else Modifier
 
     Box(
         modifier = modifier
@@ -153,7 +105,7 @@ fun LiquidGlassSurface(
             .clip(shape)
             .background(matteBaseColor)
             .background(sheenBrush)
-            .border(width = 0.9.dp, brush = rimBrush, shape = shape),
+            .border(width = 1.dp, brush = rimBrush, shape = shape),
         content = content
     )
 }
@@ -256,14 +208,14 @@ fun LiquidGlassTabBar(
                 val indicatorOffset by animateDpAsState(
                     targetValue = targetOffset,
                     animationSpec = if (cfg.reduceMotion) tween(0) else spring(
-                        dampingRatio = 0.64f,
+                        dampingRatio = 0.78f,
                         stiffness = Spring.StiffnessMediumLow
                     ),
                     label = "tabPillOffset"
                 )
                 // Slight gel-like horizontal stretch morph while pill travels between tabs
                 val distanceFraction = kotlin.math.abs((targetOffset - indicatorOffset).value / slotWidth.value.coerceAtLeast(1f))
-                val morphScaleX = if (cfg.reduceMotion) 1f else (1f + (distanceFraction * 0.16f).coerceAtMost(0.18f))
+                val morphScaleX = if (cfg.reduceMotion) 1f else (1f + (distanceFraction * 0.10f).coerceAtMost(0.11f))
 
                 Box(
                     modifier = Modifier
@@ -296,11 +248,11 @@ fun LiquidGlassTabBar(
                         )
                 )
 
-                Row(modifier = Modifier.fillMaxSize()) {
+                Row(modifier = Modifier.fillMaxSize().selectableGroup()) {
                     items.forEachIndexed { idx, item ->
                         val selected = idx == selectedIndex
                         val tint by animateColorAsState(
-                            targetValue = if (selected) accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                            targetValue = if (selected) (if (cfg.isDark) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary) else MaterialTheme.colorScheme.onSurfaceVariant,
                             animationSpec = if (cfg.reduceMotion) tween(0) else tween(220),
                             label = "tabIconTint"
                         )
@@ -314,10 +266,13 @@ fun LiquidGlassTabBar(
                                 .weight(1f)
                                 .fillMaxHeight()
                                 .clip(RoundedCornerShape(27.dp))
-                                .clickable(
+                                .selectable(
+                                    selected = selected,
+                                    role = Role.Tab,
                                     interactionSource = remember { MutableInteractionSource() },
-                                    indication = null
-                                ) { onSelect(idx) },
+                                    indication = null,
+                                    onClick = { onSelect(idx) }
+                                ),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center
                         ) {
@@ -423,7 +378,7 @@ fun Modifier.liquidPressBounce(enabled: Boolean = true, onPressChange: (Boolean)
     var pressed by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
         targetValue = if (pressed && enabled && !cfg.reduceMotion) 0.93f else 1f,
-        animationSpec = spring(dampingRatio = 0.52f, stiffness = Spring.StiffnessMedium),
+        animationSpec = if (cfg.reduceMotion) tween(0) else spring(dampingRatio = 0.76f, stiffness = Spring.StiffnessMedium),
         label = "pressBounce"
     )
     this
