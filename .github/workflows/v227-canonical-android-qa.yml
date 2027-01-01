@@ -1,0 +1,377 @@
+name: Android canonical install QA only — exact public 2.2.7 APK
+on:
+  push:
+    branches: [qa/v227-canonical-android]
+    paths: ['.github/workflows/v227-canonical-android-qa.yml']
+permissions:
+  contents: read
+jobs:
+  qa-api35-install-and-persistence:
+    if: ${{ !contains(github.event.head_commit.message, '[api24-retry]') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Enable KVM perms
+        run: |
+          if [ -e /dev/kvm ]; then
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+            sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          fi
+      - name: Download EXACT published v2.2.7 Universal APK + v2.2.5 APK & verify SHA-256
+        run: |
+          mkdir -p /tmp/qa && cd /tmp/qa
+          curl -fSL -o IranVPN-Android-Universal.apk "https://github.com/amraliiu88/IranVPN/releases/download/v2.2.7-android-glass-test/IranVPN-Android-Universal-v2.2.7-glass-test.apk"
+          curl -fSL -o v225-Universal.apk "https://github.com/amraliiu88/IranVPN/releases/download/v2.2.5/IranVPN-Android-Universal.apk"
+          echo "e7815ce43190cc1f98c2e83069abcb52b9eb81fa68316f3c2a8f703016235557  v225-Universal.apk" | sha256sum -c -
+          EXPECTED="1fc13dc1c69a2737b05d6935fb654c6b95b7f37265d309808303a2664b3cd107"
+          ACTUAL=$(sha256sum IranVPN-Android-Universal.apk | awk '{print $1}')
+          echo "ANDROID_APK_SHA256=$ACTUAL"
+          test "$ACTUAL" = "$EXPECTED"
+          test "$(stat -c %s IranVPN-Android-Universal.apk)" = 187816489
+          BT=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          for apk in IranVPN-Android-Universal.apk v225-Universal.apk; do
+            "$BT/apksigner" verify --verbose --print-certs "$apk" | tee "$apk.signature.txt"
+            grep -F 'ee9e2904a85f3c836a0651c81840510207664aee9a9fb5477ea5094db0e7ae5b' "$apk.signature.txt"
+          done
+          echo "ANDROID_SHA256_MATCH=OK"
+
+      - name: Create existing UI smoke helper and synthetic profile fixture
+        run: |
+          cat > /tmp/qa/ui.py <<'PYEOF'
+          import re, subprocess, sys, time
+          import xml.etree.ElementTree as ET
+
+          def adb(*args, check=True):
+              return subprocess.run(["adb", *args], check=check, capture_output=True, text=True)
+
+          def dump_xml():
+              adb("shell", "uiautomator", "dump", "/sdcard/ui.xml", check=False)
+              out = adb("shell", "cat", "/sdcard/ui.xml", check=False).stdout
+              if "<hierarchy" not in out:
+                  return []
+              out = out[out.index("<hierarchy"):]
+              root = ET.fromstring(out)
+              nodes = []
+              for n in root.iter("node"):
+                  b = n.attrib.get("bounds", "")
+                  m = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", b)
+                  if not m: continue
+                  x1, y1, x2, y2 = map(int, m.groups())
+                  nodes.append({
+                      "text": n.attrib.get("text", ""),
+                      "desc": n.attrib.get("content-desc", ""),
+                      "rid": n.attrib.get("resource-id", ""),
+                      "cls": n.attrib.get("class", ""),
+                      "cx": (x1 + x2) // 2,
+                      "cy": (y1 + y2) // 2,
+                      "bounds": (x1, y1, x2, y2),
+                  })
+              return nodes
+
+          def tap(x, y, wait=1.0):
+              adb("shell", "input", "tap", str(x), str(y))
+              time.sleep(wait)
+
+          def find(nodes, needle, exact=False):
+              nl = needle.lower()
+              for n in nodes:
+                  t, d = n["text"].lower(), n["desc"].lower()
+                  if exact:
+                      if t == nl or d == nl: return n
+                  else:
+                      if nl in t or nl in d: return n
+              return None
+
+          def tap_text(needle, wait=1.2, exact=False, scrolls=0):
+              for s in range(scrolls + 1):
+                  nodes = dump_xml()
+                  hit = find(nodes, needle, exact=exact)
+                  if hit:
+                      print(f"TAP '{needle}' -> ({hit['cx']},{hit['cy']}) text={hit['text']!r} desc={hit['desc']!r}", flush=True)
+                      tap(hit["cx"], hit["cy"], wait=wait)
+                      return hit
+                  if s < scrolls:
+                      adb("shell", "input", "swipe", "540", "1700", "540", "700", "350")
+                      time.sleep(0.8)
+              raise RuntimeError(f"Could not find UI element matching {needle!r}")
+
+          def visible_texts():
+              nodes = dump_xml()
+              out = []
+              for n in nodes:
+                  if n["text"]: out.append(n["text"])
+                  elif n["desc"]: out.append(f"[{n['desc']}]")
+              return out
+
+          cmd = sys.argv[1]
+          if cmd == "tap":
+              scrolls = int(sys.argv[3]) if len(sys.argv) > 3 else 0
+              tap_text(sys.argv[2], scrolls=scrolls)
+          elif cmd == "tap-exact":
+              tap_text(sys.argv[2], exact=True)
+          elif cmd == "tap-opt":
+              nodes = dump_xml()
+              hit = find(nodes, sys.argv[2])
+              if hit:
+                  print(f"TAP_OPT '{sys.argv[2]}' -> ({hit['cx']},{hit['cy']})", flush=True)
+                  tap(hit["cx"], hit["cy"], wait=1.0)
+              else:
+                  print(f"TAP_OPT '{sys.argv[2]}' not shown", flush=True)
+          elif cmd == "dump":
+              print("UI_TEXTS:", " | ".join(visible_texts()), flush=True)
+          elif cmd == "assert-present":
+              needle = sys.argv[2]
+              scrolls = int(sys.argv[3]) if len(sys.argv) > 3 else 3
+              for s in range(scrolls + 1):
+                  nodes = dump_xml()
+                  if find(nodes, needle):
+                      print(f"ASSERT_PRESENT_OK: {needle}", flush=True)
+                      sys.exit(0)
+                  if s < scrolls:
+                      adb("shell", "input", "swipe", "540", "1700", "540", "700", "350")
+                      time.sleep(0.7)
+              print("LAST_UI:", " | ".join(visible_texts()), flush=True)
+              sys.exit(f"ASSERT_PRESENT_FAILED: {needle}")
+          elif cmd == "pick-file":
+              fname = sys.argv[2]
+              time.sleep(1.5)
+              # If DocumentsUI shows Downloads/file directly, tap it; else open drawer -> Downloads
+              for attempt in range(4):
+                  nodes = dump_xml()
+                  hit = find(nodes, fname)
+                  if hit:
+                      print(f"PICK_FILE '{fname}' -> ({hit['cx']},{hit['cy']})", flush=True)
+                      tap(hit["cx"], hit["cy"], wait=1.8)
+                      sys.exit(0)
+                  # Check hamburger "Show roots"
+                  roots = find(nodes, "Show roots")
+                  if roots and attempt == 0:
+                      tap(roots["cx"], roots["cy"], wait=1.0)
+                      dl = find(dump_xml(), "Downloads", exact=True)
+                      if dl:
+                          tap(dl["cx"], dl["cy"], wait=1.2)
+                          continue
+                  adb("shell", "input", "swipe", "540", "1600", "540", "800", "300")
+                  time.sleep(0.8)
+              print("DOCUMENTS_UI:", " | ".join(visible_texts()), flush=True)
+              sys.exit(f"PICK_FILE_FAILED: {fname}")
+          elif cmd == "tap-orb":
+              nodes = dump_xml()
+              for key in ("Disconnected", "Connect", "Ready", "Error", "Connected"):
+                  hit = find(nodes, key)
+                  if hit and hit["cy"] < 1400 and hit["cy"] > 300:
+                      print(f"TAP_ORB ({key}) -> ({hit['cx']},{hit['cy']}) text={hit['text']!r} desc={hit['desc']!r}", flush=True)
+                      tap(hit["cx"], hit["cy"], wait=1.8)
+                      sys.exit(0)
+              # Fallback to known orb center inside 1080x2400 Pixel 6 viewport
+              print("TAP_ORB fallback (540,780)", flush=True)
+              tap(540, 780, wait=1.8)
+          PYEOF
+
+          cat > /tmp/qa/android_qa.sh <<'EOF'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          mkdir -p /tmp/qa/screenshots
+          printf 'socks5://10.0.2.2:18079#QA-SEED-V225\n' > /tmp/qa/qa-seed-v225.txt
+          adb shell mkdir -p /sdcard/Download
+          adb push /tmp/qa/qa-seed-v225.txt /sdcard/Download/
+          adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d "file:///sdcard/Download/qa-seed-v225.txt" >/dev/null
+          dismiss_popups() {
+            # Only handle the known disposable emulator launcher ANR; NEVER hide an IranVPN ANR.
+            if python3 /tmp/qa/ui.py dump | grep -F "Pixel Launcher isn't responding"; then
+              echo "EMULATOR_PIXEL_LAUNCHER_ANR_RECOVERY"
+              python3 /tmp/qa/ui.py tap-exact "Close app"
+              adb shell am start -W -n org.omnitunnel.vpn/.MainActivity
+              sleep 4
+            fi
+            python3 /tmp/qa/ui.py tap-opt "While using" || true
+            python3 /tmp/qa/ui.py tap-opt "Allow" || true
+            python3 /tmp/qa/ui.py tap-opt "Not now" || true
+          }
+
+          dismiss_report() {
+            python3 /tmp/qa/ui.py dump
+            python3 /tmp/qa/ui.py tap-opt "OK" || python3 /tmp/qa/ui.py tap-opt "Close" || python3 /tmp/qa/ui.py tap-opt "Dismiss" || adb shell input keyevent 4
+            sleep 0.8
+          }
+
+          # Be explicit about UI readiness on a cold emulator; never turn a missing screen into a pass.
+          open_settings_when_ready() {
+            for attempt in 1 2 3 4 5 6 7 8; do
+              adb shell input keyevent KEYCODE_WAKEUP || true
+              adb shell wm dismiss-keyguard || true
+              dismiss_popups
+              if python3 /tmp/qa/ui.py tap "Settings"; then return 0; fi
+              python3 /tmp/qa/ui.py dump || true
+              adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | tail -2 || true
+              if ! adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | grep -q 'org.omnitunnel.vpn'; then
+                adb shell am start -W -n org.omnitunnel.vpn/.MainActivity || true
+              fi
+              sleep 4
+            done
+            echo "Settings accessibility node never became available"
+            adb shell uiautomator dump /sdcard/qa-final-window.xml || true
+            adb shell cat /sdcard/qa-final-window.xml || true
+            adb logcat -d -s AndroidRuntime:E ActivityManager:I | tail -100 || true
+            return 1
+          }
+
+          # Fresh install of the exact canonical APK in a disposable emulator only.
+          echo "=== FRESH v2.2.7 INSTALL AND SETTINGS ==="
+          adb shell settings put global animator_duration_scale 1
+          adb install /tmp/qa/IranVPN-Android-Universal.apk
+          adb shell dumpsys package org.omnitunnel.vpn | grep -E 'versionCode=12( |$)'
+          adb shell dumpsys package org.omnitunnel.vpn | grep -E 'versionName=2.2.7( |$)'
+          adb shell am start -W -n org.omnitunnel.vpn/.MainActivity
+          sleep 7
+          dismiss_popups
+          open_settings_when_ready
+          python3 /tmp/qa/ui.py assert-present "Verified updates" 3
+          python3 /tmp/qa/ui.py assert-present "Check for updates" 3
+          python3 /tmp/qa/ui.py assert-present "Reduce Animations" 6
+          adb exec-out screencap -p > /tmp/qa/screenshots/settings.png
+          python3 /tmp/qa/ui.py tap "Home"
+          sleep 1
+          adb exec-out screencap -p > /tmp/qa/screenshots/home.png
+          python3 /tmp/qa/ui.py tap "Speed Test"
+          sleep 1
+          adb exec-out screencap -p > /tmp/qa/screenshots/speed-test.png
+          python3 /tmp/qa/ui.py tap "Profiles"
+          sleep 1
+          adb exec-out screencap -p > /tmp/qa/screenshots/profiles.png
+          python3 /tmp/qa/ui.py tap "Add Config"
+          python3 /tmp/qa/ui.py assert-present "Select Protocol" 2
+          python3 /tmp/qa/ui.py tap "V2Ray"
+          python3 /tmp/qa/ui.py assert-present "Clipboard" 3
+          adb shell input keyevent 4
+          sleep 2
+          # OS reduced-motion setting now observed live; subsequent profile and dialog regressions run with motion disabled.
+          adb shell settings put global animator_duration_scale 0
+          echo "MOTION_MENU_NAVIGATION_PASS"
+          adb shell am force-stop org.omnitunnel.vpn
+          ERRS=$(adb logcat -d -s AndroidRuntime:E | grep -i "omnitunnel" || true)
+          test -z "$ERRS"
+          adb uninstall org.omnitunnel.vpn  # disposable CI emulator ONLY
+          echo "ANDROID_V227_FRESH_SETTINGS_PASS"
+
+          # --- STEP A: Install v2.2.5 & seed saved profile QA-SEED-V225 ---
+          echo "=== STEP A: INSTALL v2.2.5 & SEED SAVED PROFILE ==="
+          adb logcat -c
+          adb install /tmp/qa/v225-Universal.apk
+          adb shell am start -n org.omnitunnel.vpn/.MainActivity
+          sleep 7
+          dismiss_popups
+          python3 /tmp/qa/ui.py tap "Profiles"
+          python3 /tmp/qa/ui.py tap "Add Config"
+          python3 /tmp/qa/ui.py tap "V2Ray"
+          python3 /tmp/qa/ui.py tap "Import File"
+          python3 /tmp/qa/ui.py pick-file "qa-seed-v225.txt"
+          echo "--- v2.2.5 Seed Report ---"
+          dismiss_report
+          python3 /tmp/qa/ui.py assert-present "QA-SEED-V225" 2
+
+          # --- STEP B: Upgrade v2.2.5 -> EXACT published v2.2.7 & verify seeded profile persists ---
+          echo "=== STEP B: UPGRADE v2.2.5 -> EXACT v2.2.7 ==="
+          adb install -r /tmp/qa/IranVPN-Android-Universal.apk
+          adb shell dumpsys package org.omnitunnel.vpn | grep -E 'versionCode=12( |$)'
+          adb shell dumpsys package org.omnitunnel.vpn | grep -E 'versionName=2.2.7( |$)'
+          adb shell am start -n org.omnitunnel.vpn/.MainActivity
+          sleep 7
+          dismiss_popups
+          python3 /tmp/qa/ui.py tap "Profiles"
+          python3 /tmp/qa/ui.py assert-present "QA-SEED-V225" 2
+
+          adb exec-out screencap -p > /tmp/qa/screenshots/upgrade-profiles.png
+          ERRS=$(adb logcat -d -s AndroidRuntime:E | grep -i "omnitunnel" || true)
+          test -z "$ERRS"
+          echo "ANDROID_V227_FRESH_UPGRADE_PROFILE_PERSISTENCE=PASS"
+          EOF
+          chmod +x /tmp/qa/android_qa.sh
+      - name: API35 fresh install, upgrade, tabs, screenshots and synthetic profile preservation
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: bash /tmp/qa/android_qa.sh
+      - name: Upload QA screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: iranvpn-v227-api35-ui
+          path: /tmp/qa/screenshots/*.png
+          if-no-files-found: warn
+
+  qa-api24-install-and-upgrade:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Enable KVM
+        run: |
+          if [ -e /dev/kvm ]; then
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+            sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          fi
+      - name: Download exact public APK and approved baselines, verify bytes/package/ABI/signer
+        run: |
+          mkdir -p /tmp/qa && cd /tmp/qa
+          curl -fSL -o candidate.apk https://github.com/amraliiu88/IranVPN/releases/download/v2.2.7-android-glass-test/IranVPN-Android-Universal-v2.2.7-glass-test.apk
+          echo '1fc13dc1c69a2737b05d6935fb654c6b95b7f37265d309808303a2664b3cd107  candidate.apk' | sha256sum -c -
+          test "$(stat -c %s candidate.apk)" = 187816489
+          curl -fSL -o baseline221.apk https://github.com/amraliiu88/IranVPN/releases/download/v2.2.1/IranVPN-Android-Universal.apk
+          echo '15ccb2e8aa15e51001c5277d56764a6f96fd8ca4986f49391bfa0b724f401090  baseline221.apk' | sha256sum -c -
+          curl -fSL -o baseline225.apk https://github.com/amraliiu88/IranVPN/releases/download/v2.2.5/IranVPN-Android-Universal.apk
+          echo 'e7815ce43190cc1f98c2e83069abcb52b9eb81fa68316f3c2a8f703016235557  baseline225.apk' | sha256sum -c -
+          BT=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          "$BT/aapt" dump badging candidate.apk | tee badging.txt
+          grep -F "package: name='org.omnitunnel.vpn' versionCode='12' versionName='2.2.7'" badging.txt
+          grep -F "sdkVersion:'24'" badging.txt
+          grep -E "native-code:.*'arm64-v8a'.*'armeabi-v7a'.*'x86'.*'x86_64'" badging.txt
+          for apk in candidate.apk baseline221.apk baseline225.apk; do
+            "$BT/apksigner" verify --verbose --print-certs "$apk" | tee "$apk.signature.txt"
+            grep -F 'ee9e2904a85f3c836a0651c81840510207664aee9a9fb5477ea5094db0e7ae5b' "$apk.signature.txt"
+          done
+          cat > /tmp/qa/api24.sh <<'EOF'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          assert_candidate() {
+            adb shell dumpsys package org.omnitunnel.vpn | grep -E 'versionCode=12( |$)'
+            adb shell dumpsys package org.omnitunnel.vpn | grep -E 'versionName=2.2.7( |$)'
+            adb shell am start -W -n org.omnitunnel.vpn/.MainActivity | grep -i 'Status: ok'
+            sleep 5
+            adb shell pidof org.omnitunnel.vpn
+            ERRS=$(adb logcat -d -s AndroidRuntime:E | grep -i 'omnitunnel' || true)
+            test -z "$ERRS"
+          }
+          adb shell getprop ro.build.version.sdk | tr -d '\r' | grep -x 24
+          adb logcat -c
+          adb install /tmp/qa/candidate.apk
+          assert_candidate
+          echo 'API24_FRESH_INSTALL_PASS'
+          adb shell am force-stop org.omnitunnel.vpn
+          adb uninstall org.omnitunnel.vpn  # disposable CI emulator ONLY
+          for release in 221 225; do
+            adb logcat -c
+            adb install "/tmp/qa/baseline$release.apk"
+            adb shell pm grant org.omnitunnel.vpn android.permission.CAMERA
+            adb shell dumpsys package org.omnitunnel.vpn | grep -F 'android.permission.CAMERA: granted=true'
+            adb install -r /tmp/qa/candidate.apk
+            adb shell dumpsys package org.omnitunnel.vpn | grep -F 'android.permission.CAMERA: granted=true'
+            assert_candidate
+            echo "API24_UPGRADE_FROM_$release-PERMISSION_PERSISTENCE_PASS"
+            adb shell am force-stop org.omnitunnel.vpn
+            adb uninstall org.omnitunnel.vpn  # disposable CI emulator ONLY
+          done
+          EOF
+          chmod +x /tmp/qa/api24.sh
+      - name: API 24 fresh install and upgrade from 2.2.1 and 2.2.5 (disposable emulator)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 24
+          target: google_apis
+          arch: x86
+          profile: Nexus 5
+          disable-animations: true
+          script: bash /tmp/qa/api24.sh
