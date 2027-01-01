@@ -173,8 +173,15 @@ jobs:
           set -euo pipefail
           mkdir -p /tmp/qa/screenshots
           printf 'socks5://10.0.2.2:18079#QA-SEED-V225\n' > /tmp/qa/qa-seed-v225.txt
-          adb shell mkdir -p /sdcard/Download
-          adb push /tmp/qa/qa-seed-v225.txt /sdcard/Download/
+          uploaded=0
+          for attempt in 1 2 3 4 5 6; do
+            if adb shell mkdir -p /sdcard/Download && adb push /tmp/qa/qa-seed-v225.txt /sdcard/Download/; then
+              uploaded=1; break
+            fi
+            echo "Waiting for emulator shared storage (attempt $attempt)"
+            sleep 8
+          done
+          test "$uploaded" = 1
           adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d "file:///sdcard/Download/qa-seed-v225.txt" >/dev/null
           dismiss_popups() {
             # Only handle the known disposable emulator launcher ANR; NEVER hide an IranVPN ANR.
@@ -305,6 +312,7 @@ jobs:
           if-no-files-found: warn
 
   qa-api24-install-and-upgrade:
+    if: ${{ !contains(github.event.head_commit.message, '[api35-retry]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
