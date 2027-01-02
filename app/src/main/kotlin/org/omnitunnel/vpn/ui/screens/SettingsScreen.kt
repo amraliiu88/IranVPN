@@ -181,6 +181,25 @@ fun SettingsScreen(
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
+                Spacer(Modifier.height(6.dp))
+                androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(org.omnitunnel.core.model.DnsPolicy.PRESETS) { preset ->
+                        FilterChip(
+                            selected = prefs.globalDns.trim().equals(preset.servers, ignoreCase = true),
+                            onClick = { onUpdatePrefs { it.copy(globalDns = preset.servers) } },
+                            label = { Text(if (s.isFa) preset.labelFa else preset.labelEn) }
+                        )
+                    }
+                }
+                Text(
+                    text = if (s.isFa) {
+                        "نام دامنه سرور برای حفظ SNI/TLS بدون تغییر می‌ماند و تنظیم پیش‌فرض از DNS سیستم/اپراتور استفاده می‌کند. سرورهای ایرانی اختیاری هستند؛ در قطعی کامل اگر خود سرور در دسترس نباشد، هیچ برنامه‌ای نمی‌تواند اینترنت آزاد را تضمین کند."
+                    } else {
+                        "Server hostnames stay untouched to preserve TLS SNI, and endpoint bootstrap defaults to system/provider DNS with zero blocking probes. Iranian resolver presets are opt-in. During a total outage, if the VPN endpoint itself is unreachable, public Internet cannot be guaranteed."
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = prefs.globalMtu.toString(),

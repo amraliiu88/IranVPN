@@ -1,6 +1,7 @@
 package org.omnitunnel.vpn.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
@@ -45,15 +46,15 @@ private val OledDarkColors = darkColorScheme(
     error = CrimsonError,
     background = Color(0xFF000000), // True OLED pure black
     onBackground = Color(0xFFF5F5F7),
-    surface = Color(0xFF0D0D11), // Elevated content layer beneath Liquid Glass chrome
+    surface = Color(0xFF101218), // Elevated content layer beneath Liquid Glass chrome
     onSurface = Color(0xFFF5F5F7),
-    surfaceVariant = Color(0xFF18181D),
-    onSurfaceVariant = Color(0xFFA1A1AA),
+    surfaceVariant = Color(0xFF1E222B),
+    onSurfaceVariant = Color(0xFFB4BAC6),
     outline = Color(0xFF2C2C33)
 )
 
 private val CrispLightColors = lightColorScheme(
-    primary = Color(0xFF007AFF),
+    primary = Color(0xFF005CBF),
     onPrimary = Color.White,
     primaryContainer = Color(0xFFDCEBFF),
     onPrimaryContainer = Color(0xFF002F6C),
@@ -63,7 +64,7 @@ private val CrispLightColors = lightColorScheme(
     onSecondaryContainer = Color(0xFF003B54),
     tertiary = Color(0xFF248A3D),
     error = Color(0xFFFF3B30),
-    background = Color(0xFFF2F2F7),
+    background = Color(0xFFF3F5FA),
     onBackground = Color(0xFF0B0B0F),
     surface = Color(0xFFFFFFFF),
     onSurface = Color(0xFF0B0B0F),
@@ -105,8 +106,13 @@ fun OmniTunnelTheme(
     ) {
         MaterialTheme(
             colorScheme = if (useDark) OledDarkColors else CrispLightColors,
-            typography = OmniTypography,
-            content = content
-        )
+            typography = OmniTypography
+        ) {
+            // Supply foreground color explicitly for Box/Canvas controls outside Material Surface
+            // so icons and labels stay legible on OLED dark and frosted glass backgrounds.
+            CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+                content()
+            }
+        }
     }
 }

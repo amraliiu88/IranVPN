@@ -67,8 +67,9 @@ class WireGuardEngine : VpnEngine {
             startStatsLoop(wgBackend, tunnel)
         }.onFailure { ex ->
             running = false
-            DiagnosticLogBuffer.error(TAG, "WireGuard start failed: ${ex.message}")
-            TunnelStateBus.setPhase(TunnelPhase.ERROR, ex.message)
+            val safe = org.omnitunnel.core.model.LogRedactor.redact(ex.message ?: ex.javaClass.simpleName)
+            DiagnosticLogBuffer.error(TAG, "WireGuard start failed: $safe")
+            TunnelStateBus.setPhase(TunnelPhase.ERROR, safe)
         }
     }
 

@@ -12,8 +12,14 @@ import java.util.Base64
  */
 class CoreConfigCheckTest {
     private val root = File("/home/antigravity/OmniTunnel")
-    private val singBox = File(root, ".cache-engines/extract/sing-box-1.14.11-linux-amd64/sing-box")
-    private val xray = File(root, ".cache-engines/extract/xray-linux64/xray")
+    private val singBox = System.getenv("IRANVPN_SINGBOX_BIN")?.let(::File)
+        ?: File("/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/983de031-de9f-477a-985d-fb923217e36e/scratch/sandbox/sing-box-1.14.11-linux-amd64/sing-box")
+            .takeIf { it.exists() }
+        ?: File(root, ".cache-engines/extract/sing-box-1.14.11-linux-amd64/sing-box")
+    private val xray = System.getenv("IRANVPN_XRAY_BIN")?.let(::File)
+        ?: File("/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/983de031-de9f-477a-985d-fb923217e36e/scratch/sandbox/xray-linux64/xray")
+            .takeIf { it.exists() }
+        ?: File(root, ".cache-engines/extract/xray-linux64/xray")
 
     private fun runCheck(bin: File, args: List<String>, content: String, label: String) {
         if (!bin.exists()) return

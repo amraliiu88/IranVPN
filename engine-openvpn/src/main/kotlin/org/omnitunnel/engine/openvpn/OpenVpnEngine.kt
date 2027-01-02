@@ -103,14 +103,16 @@ class OpenVpnEngine : VpnEngine {
                 }
             }
 
-            // Enforce Full Tunnel, DNS override, IPv6 leak protection, and persist-tun Kill Switch
-            val dnsList = profile.common.dnsServers.split(",", " ")
-                .map { it.trim() }
-                .filter { it.isNotEmpty() && !it.startsWith("http") && !it.startsWith("tls") && !it.contains(":") }
-                .ifEmpty { listOf("1.1.1.1", "9.9.9.9") }
-            blinkt.mOverrideDNS = true
-            blinkt.mDNS1 = dnsList[0]
-            if (dnsList.size > 1) blinkt.mDNS2 = dnsList[1]
+            // Enforce Full Tunnel, IPv6 leak protection, and persist-tun Kill Switch.
+            // Preserve server-pushed DNS when profile/global DNS is "system" or empty.
+            if (!org.omnitunnel.core.model.DnsPolicy.isSystemDefault(profile.common.dnsServers)) {
+                val dnsList = org.omnitunnel.core.model.DnsPolicy.parseIpv4Resolvers(profile.common.dnsServers)
+                if (dnsList.isNotEmpty()) {
+                    blinkt.mOverrideDNS = true
+                    blinkt.mDNS1 = dnsList[0]
+                    if (dnsList.size > 1) blinkt.mDNS2 = dnsList[1]
+                }
+            }
             blinkt.mUseDefaultRoute = true
             blinkt.mUseDefaultRoutev6 = profile.common.ipv6Mode != org.omnitunnel.core.model.Ipv6Mode.DISABLED_ALLOW_BYPASS
             blinkt.mBlockUnusedAddressFamilies = profile.common.ipv6Mode != org.omnitunnel.core.model.Ipv6Mode.DISABLED_ALLOW_BYPASS
@@ -194,7 +196,9 @@ class OpenVpnEngine : VpnEngine {
         appendLine("dev tun")
         appendLine("proto ${cfg.proto.lowercase().ifBlank { "udp" }}")
         appendLine("remote ${profile.server.trim()} ${profile.port}")
-        appendLine("resolv-retry infinite")
+        appendLine("resolv-retry 15")
+        appendLine("connect-timeout 15")
+        appendLine("connect-retry-max 3")
         appendLine("nobind")
         appendLine("persist-key")
         appendLine("persist-tun")

@@ -25,11 +25,13 @@ object SingBoxConfigBuilder {
         socksPass: String = ""
     ): String {
         val outbound = buildOutbound(profile, tag = "proxy")
-        val dnsHost = profile.common.dnsServers.split(",", " ")
-            .map { it.trim() }
-            .firstOrNull { it.isNotEmpty() && !it.startsWith("http") && !it.startsWith("tls") }
-            ?: "1.1.1.1"
         val isIpv6Enabled = profile.common.ipv6Mode == Ipv6Mode.ENABLED
+        val tunnelIpv4Dns = DnsPolicy.resolveTunnelIpv4Dns(profile.common.dnsServers)
+        val tunnelIpv6Dns = if (isIpv6Enabled) {
+            DnsPolicy.parseIpv6Resolvers(profile.common.dnsIpv6Servers)
+        } else emptyList()
+        val remoteDnsPrimary = tunnelIpv4Dns.first()
+        val bootstrapIpv4 = DnsPolicy.resolveBootstrapIpv4(profile)
 
         val root = buildJsonObject {
             put("log", buildJsonObject {
@@ -42,16 +44,35 @@ object SingBoxConfigBuilder {
                     add(buildJsonObject {
                         put("tag", "remote-dns")
                         put("type", "tcp")
-                        put("server", dnsHost)
+                        put("server", remoteDnsPrimary)
                         put("server_port", 53)
                         put("detour", "proxy")
                     })
-                    add(buildJsonObject {
-                        put("tag", "local-dns")
-                        put("type", "udp")
-                        put("server", dnsHost)
-                        put("server_port", 53)
-                    })
+                    if (tunnelIpv6Dns.isNotEmpty()) {
+                        add(buildJsonObject {
+                            put("tag", "remote-dns-v6")
+                            put("type", "tcp")
+                            put("server", tunnelIpv6Dns.first())
+                            put("server_port", 53)
+                            put("detour", "proxy")
+                        })
+                    }
+                    // Endpoint bootstrap DNS: default to native OS/provider resolver ("local")
+                    // so normal connections, relay/Starlink bridges, and Iranian ISPs work
+                    // without forcing a foreign UDP/53 lookup or replacing server hostnames.
+                    if (bootstrapIpv4 != null) {
+                        add(buildJsonObject {
+                            put("tag", "local-dns")
+                            put("type", "udp")
+                            put("server", bootstrapIpv4)
+                            put("server_port", 53)
+                        })
+                    } else {
+                        add(buildJsonObject {
+                            put("tag", "local-dns")
+                            put("type", "local")
+                        })
+                    }
                 })
                 put("strategy", if (isIpv6Enabled) "prefer_ipv4" else "ipv4_only")
                 put("final", "remote-dns")

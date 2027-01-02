@@ -19,7 +19,8 @@ data class CommonSettings(
     val splitTunnelMode: SplitTunnelMode = SplitTunnelMode.DISABLED,
     val splitTunnelApps: Set<String> = emptySet(),
     val autoReconnect: Boolean = true,
-    val killSwitchHold: Boolean = true
+    val killSwitchHold: Boolean = true,
+    val bootstrapDns: String = ""
 )
 
 @Serializable

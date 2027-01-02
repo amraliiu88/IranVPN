@@ -170,11 +170,14 @@ internal class SstpVpnService : VpnService() {
         setBooleanPrefValue(cfg.enableIpv6 || profile.common.ipv6Mode == org.omnitunnel.core.model.Ipv6Mode.ENABLED, OscPrefKey.PPP_IPv6_ENABLED, prefs)
         setBooleanPrefValue(true, OscPrefKey.ROUTE_DO_ADD_DEFAULT_ROUTE, prefs)
         setBooleanPrefValue(!profile.common.bypassLan, OscPrefKey.ROUTE_DO_ROUTE_PRIVATE_ADDRESSES, prefs)
-        val dns = profile.common.dnsServers.split(",", " ").map { it.trim() }
-            .firstOrNull { it.isNotEmpty() && !it.startsWith("http") && !it.startsWith("tls") && !it.contains(":") }
-            ?: "1.1.1.1"
-        setBooleanPrefValue(true, OscPrefKey.DNS_DO_USE_CUSTOM_SERVER, prefs)
-        setStringPrefValue(dns, OscPrefKey.DNS_CUSTOM_ADDRESS, prefs)
+        val dnsList = org.omnitunnel.core.model.DnsPolicy.parseIpv4Resolvers(profile.common.dnsServers)
+        if (dnsList.isNotEmpty()) {
+            setBooleanPrefValue(true, OscPrefKey.DNS_DO_USE_CUSTOM_SERVER, prefs)
+            setStringPrefValue(dnsList.first(), OscPrefKey.DNS_CUSTOM_ADDRESS, prefs)
+        } else {
+            setBooleanPrefValue(false, OscPrefKey.DNS_DO_USE_CUSTOM_SERVER, prefs)
+            setStringPrefValue("", OscPrefKey.DNS_CUSTOM_ADDRESS, prefs)
+        }
         setBooleanPrefValue(profile.common.autoReconnect, OscPrefKey.RECONNECTION_ENABLED, prefs)
         setIntPrefValue(if (profile.common.autoReconnect) 3 else 0, OscPrefKey.RECONNECTION_COUNT, prefs)
         setBooleanPrefValue(false, OscPrefKey.LOG_DO_SAVE_LOG, prefs)

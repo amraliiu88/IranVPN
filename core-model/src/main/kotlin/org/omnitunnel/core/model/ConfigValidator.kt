@@ -371,13 +371,15 @@ object ConfigValidator {
     }
 
     private fun validateDnsList(raw: String, field: String, errors: MutableList<FieldError>) {
+        if (DnsPolicy.isSystemDefault(raw)) return
         val items = raw.split(",", " ", ";").map { it.trim() }.filter { it.isNotEmpty() }
         if (items.isEmpty()) {
             errors += req(field, "At least one DNS server is required", "حداقل یک سرور DNS الزامی است")
             return
         }
         for (dns in items) {
-            val valid = dns.startsWith("https://") || dns.startsWith("tls://") || isValidIpOrCidr(dns) || serverRegex.matches(dns)
+            val valid = dns.equals(DnsPolicy.SYSTEM_TOKEN, ignoreCase = true) ||
+                dns.startsWith("https://") || dns.startsWith("tls://") || isValidIpOrCidr(dns) || serverRegex.matches(dns)
             if (!valid) {
                 errors += err(field, ValidationErrorCode.INVALID_DNS, "Invalid DNS server: $dns", "آدرس DNS نامعتبر است: $dns")
                 break

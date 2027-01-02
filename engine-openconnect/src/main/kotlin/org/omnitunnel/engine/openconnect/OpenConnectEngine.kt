@@ -179,12 +179,19 @@ class OpenConnectVpnService : VpnService() {
                         }
                     }
 
-                    val ocDns = profile.common.dnsServers.split(",", " ")
-                        .map { it.trim() }
-                        .filter { it.isNotEmpty() && !it.startsWith("http") && !it.startsWith("tls") && !it.contains(":") }
-                        .ifEmpty { listOf("1.1.1.1", "9.9.9.9") }
-                    ocDns.forEach { dns -> runCatching { builder.addDnsServer(dns) } }
-                    info.DNS.forEach { dns -> if (!dns.isNullOrBlank()) runCatching { builder.addDnsServer(dns) } }
+                    val customDns = org.omnitunnel.core.model.DnsPolicy.parseIpv4Resolvers(profile.common.dnsServers)
+                    if (customDns.isNotEmpty()) {
+                        customDns.forEach { dns -> runCatching { builder.addDnsServer(dns) } }
+                        info.DNS.forEach { dns -> if (!dns.isNullOrBlank() && dns !in customDns) runCatching { builder.addDnsServer(dns) } }
+                    } else {
+                        val serverDns = info.DNS.filterNotNull().filter { it.isNotBlank() }
+                        if (serverDns.isNotEmpty()) {
+                            serverDns.forEach { dns -> runCatching { builder.addDnsServer(dns) } }
+                        } else {
+                            org.omnitunnel.core.model.DnsPolicy.resolveTunnelIpv4Dns(profile.common.dnsServers)
+                                .forEach { dns -> runCatching { builder.addDnsServer(dns) } }
+                        }
+                    }
 
                     when (profile.common.splitTunnelMode) {
                         SplitTunnelMode.BYPASS_SELECTED -> {

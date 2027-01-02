@@ -28,8 +28,21 @@ object XrayConfigBuilder {
         socksPass: String = ""
     ): String {
         val outbound = buildOutbound(profile)
+        val isIpv6Enabled = profile.common.ipv6Mode == Ipv6Mode.ENABLED
+        val tunnelDns = DnsPolicy.resolveTunnelIpv4Dns(profile.common.dnsServers)
+        val excludes = profile.common.excludeRoutes
+            .split(",", "\n", " ")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+
         val root = buildJsonObject {
             put("log", buildJsonObject { put("loglevel", "warning") })
+            put("dns", buildJsonObject {
+                put("queryStrategy", if (isIpv6Enabled) "UseIP" else "UseIPv4")
+                put("servers", buildJsonArray {
+                    tunnelDns.take(2).forEach { add(it) }
+                })
+            })
             put("inbounds", buildJsonArray {
                 add(buildJsonObject {
                     put("tag", "socks-in")
@@ -94,6 +107,13 @@ object XrayConfigBuilder {
                                 add("192.168.0.0/16")
                                 add("127.0.0.0/8")
                             })
+                            put("outboundTag", "direct")
+                        })
+                    }
+                    if (excludes.isNotEmpty()) {
+                        add(buildJsonObject {
+                            put("type", "field")
+                            put("ip", buildJsonArray { excludes.forEach { add(it) } })
                             put("outboundTag", "direct")
                         })
                     }
@@ -212,6 +232,7 @@ object XrayConfigBuilder {
         when (security) {
             SecurityType.TLS -> put("tlsSettings", buildJsonObject {
                 put("serverName", sni.trim())
+                if (allowInsecure) put("allowInsecure", true)
                 if (fingerprint != TlsFingerprint.NONE && fingerprint.id.isNotBlank()) {
                     put("fingerprint", fingerprint.id)
                 }

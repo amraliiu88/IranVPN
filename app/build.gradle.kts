@@ -13,8 +13,8 @@ android {
         applicationId = "org.omnitunnel.vpn"
         minSdk = 24
         targetSdk = 35
-        versionCode = 10
-        versionName = "2.2.5"
+        versionCode = 15
+        versionName = "3.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -51,7 +51,8 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = signingConfigs.getByName("release")
+            val releaseKs = rootProject.file("keystore/omnitunnel-release.jks")
+            signingConfig = if (releaseKs.exists()) signingConfigs.getByName("release") else null
         }
         debug {
             applicationIdSuffix = ".debug"
