@@ -1,4 +1,4 @@
-name: Android v2.2.9 DNS exact APK install QA
+name: Android v3.0.0 connection exact APK install QA
 on:
   push:
     branches: [qa/v228-canonical-android]
@@ -8,7 +8,7 @@ permissions:
 jobs:
   install-and-upgrade:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 18
     strategy:
       fail-fast: false
       matrix:
@@ -29,19 +29,19 @@ jobs:
       - name: Download and verify exact APKs
         run: |
           mkdir -p /tmp/qa && cd /tmp/qa
-          curl --retry 3 -fSL -o candidate.apk https://github.com/amraliiu88/IranVPN/releases/download/v2.2.9-android-dns-test/IranVPN-Android-Universal-v2.2.9-dns-test.apk
-          echo 'a053160d3f6fa1d9fbe2ba5d39e866c18ac8ba2d420d2b290c2ff4907ea18262  candidate.apk' | sha256sum -c -
-          test "$(stat -c %s candidate.apk)" = 187821955
-          curl -fSL -o baseline225.apk https://github.com/amraliiu88/IranVPN/releases/download/v2.2.5/IranVPN-Android-Universal.apk
+          curl --retry 2 --max-time 180 -fSL -o candidate.apk https://github.com/amraliiu88/IranVPN/releases/download/v3.0.0-android-connection-test/IranVPN-Android-Universal-v3.0.0-connection-test.apk
+          echo 'e6fe048c4b6806f51c1835cc341396826bdc011ed85348cd6b3563f0ccca0692  candidate.apk' | sha256sum -c -
+          test "$(stat -c %s candidate.apk)" = 187818490
+          curl --retry 2 --max-time 180 -fSL -o baseline225.apk https://github.com/amraliiu88/IranVPN/releases/download/v2.2.5/IranVPN-Android-Universal.apk
           echo 'e7815ce43190cc1f98c2e83069abcb52b9eb81fa68316f3c2a8f703016235557  baseline225.apk' | sha256sum -c -
-          curl -fSL -o baseline228.apk https://github.com/amraliiu88/IranVPN/releases/download/v2.2.8-android-contrast-test/IranVPN-Android-Universal-v2.2.8-contrast-test.apk
-          echo 'bcd0578f574f228bc45bae5f09aa522a65e15c136fdf14f64cfd99dade6b6e46  baseline228.apk' | sha256sum -c -
+          curl --retry 2 --max-time 180 -fSL -o baseline229.apk https://github.com/amraliiu88/IranVPN/releases/download/v2.2.9-android-dns-test/IranVPN-Android-Universal-v2.2.9-dns-test.apk
+          echo 'a053160d3f6fa1d9fbe2ba5d39e866c18ac8ba2d420d2b290c2ff4907ea18262  baseline229.apk' | sha256sum -c -
           BT=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
           "$BT/aapt" dump badging candidate.apk | tee badging.txt
-          grep -F "package: name='org.omnitunnel.vpn' versionCode='14' versionName='2.2.9'" badging.txt
+          grep -F "package: name='org.omnitunnel.vpn' versionCode='15' versionName='3.0.0'" badging.txt
           grep -F "sdkVersion:'24'" badging.txt
           grep -E "native-code:.*'arm64-v8a'.*'armeabi-v7a'.*'x86'.*'x86_64'" badging.txt
-          for f in candidate.apk baseline225.apk baseline228.apk; do
+          for f in candidate.apk baseline225.apk baseline229.apk; do
             "$BT/apksigner" verify --verbose --print-certs "$f" | tee "$f.signature.txt"
             grep -F 'ee9e2904a85f3c836a0651c81840510207664aee9a9fb5477ea5094db0e7ae5b' "$f.signature.txt"
           done
@@ -60,8 +60,8 @@ jobs:
           set -euo pipefail
           package=org.omnitunnel.vpn
           assert_candidate() {
-            adb shell dumpsys package "$package" | grep -E 'versionCode=14( |$)'
-            adb shell dumpsys package "$package" | grep -E 'versionName=2.2.9( |$)'
+            adb shell dumpsys package "$package" | grep -E 'versionCode=15( |$)'
+            adb shell dumpsys package "$package" | grep -E 'versionName=3.0.0( |$)'
             adb shell am start -W -n "$package/.MainActivity" | grep -i 'Status: ok'
             sleep 5
             adb shell pidof "$package"
@@ -74,7 +74,7 @@ jobs:
           assert_candidate
           echo EXACT_FRESH_INSTALL_AND_LAUNCH_PASS
           adb uninstall "$package" # disposable CI emulator only
-          for baseline in 225 228; do
+          for baseline in 225 229; do
             adb logcat -c
             adb install "/tmp/qa/baseline$baseline.apk"
             adb shell pm grant "$package" android.permission.CAMERA
